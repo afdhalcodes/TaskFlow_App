@@ -1,0 +1,23 @@
+package com.project.taskflowback.repository;
+
+import com.project.taskflowback.model.User;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+import java.util.Optional;
+
+@Repository
+public interface UserRepository extends JpaRepository<User,Long> {
+
+    // To find User using username
+    Optional<User> findByUsernameIgnoreCase(String username);
+
+    // To find User using email
+    Optional<User> findByEmailIgnoreCase(String email);
+
+    // To check whether username exist or not
+    boolean existsByUsernameIgnoreCase(String username);
+
+    // To check whether email exist or not
+    boolean existsByEmailIgnoreCase(String email);
+}
