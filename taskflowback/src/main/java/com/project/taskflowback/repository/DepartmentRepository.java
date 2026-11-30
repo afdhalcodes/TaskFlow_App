@@ -18,4 +18,10 @@ public interface DepartmentRepository extends JpaRepository<Department,Long> {
 
     // Returns all the active departments
     List<Department> findAllByActiveTrueOrderByDepartmentNameAsc();
+
+    // checks whether another department already uses the requested name, excluding the department currently being updated
+    boolean existsByDepartmentNameIgnoreCaseAndIdNot(
+            String departmentName,
+            Long id
+    );
 }

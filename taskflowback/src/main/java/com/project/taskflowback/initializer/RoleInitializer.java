@@ -1,7 +1,7 @@
 package com.project.taskflowback.initializer;
 
-import com.project.taskflowback.model.Role;
-import com.project.taskflowback.model.RoleName;
+import com.project.taskflowback.model.security.Role;
+import com.project.taskflowback.model.security.RoleName;
 import com.project.taskflowback.repository.RoleRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

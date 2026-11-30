@@ -1,6 +1,6 @@
 package com.project.taskflowback.repository;
 
-import com.project.taskflowback.model.User;
+import com.project.taskflowback.model.security.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 

@@ -23,7 +23,7 @@ public interface EmployeeProfileRepository extends JpaRepository<EmployeeProfile
     boolean existsByUser_Id(Long userId);
 
     // Returns all the employees in the department
-    List<EmployeeProfile> findAllByDepartment_Id(Long departmentId);
+    List<EmployeeProfile> findAllByDepartments_Id(Long departmentId);
 
     // Returns list of profile containing the given full name or code
     List<EmployeeProfile> findByFullNameContainingIgnoreCaseOrEmployeeCodeContainingIgnoreCase(

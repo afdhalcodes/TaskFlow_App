@@ -1,4 +1,4 @@
-package com.project.taskflowback.model;
+package com.project.taskflowback.model.security;
 
 import jakarta.persistence.*;
 

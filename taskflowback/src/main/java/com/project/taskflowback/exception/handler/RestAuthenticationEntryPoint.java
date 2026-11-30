@@ -1,5 +1,6 @@
-package com.project.taskflowback.exception;
+package com.project.taskflowback.exception.handler;
 
+import com.project.taskflowback.exception.ApiError;
 import tools.jackson.databind.ObjectMapper;
 
 import jakarta.servlet.ServletException;
@@ -8,8 +9,8 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -17,31 +18,31 @@ import java.time.Instant;
 import java.util.Map;
 
 @Component
-public class RestAccessDeniedHandler implements AccessDeniedHandler {
+public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
     private final ObjectMapper objectMapper;
 
-    public RestAccessDeniedHandler(ObjectMapper objectMapper) {
+    public RestAuthenticationEntryPoint(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
     }
 
     @Override
-    public void handle(
+    public void commence(
             HttpServletRequest request,
             HttpServletResponse response,
-            AccessDeniedException exception
+            AuthenticationException exception
     ) throws IOException, ServletException {
 
         ApiError apiError = new ApiError(
                 Instant.now(),
-                HttpStatus.FORBIDDEN.value(),
-                HttpStatus.FORBIDDEN.getReasonPhrase(),
-                "You do not have permission to access this resource",
+                HttpStatus.UNAUTHORIZED.value(),
+                HttpStatus.UNAUTHORIZED.getReasonPhrase(),
+                "Authentication is required to access this resource",
                 request.getRequestURI(),
                 Map.of()
         );
 
-        response.setStatus(HttpStatus.FORBIDDEN.value());
+        response.setStatus(HttpStatus.UNAUTHORIZED.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
 
         objectMapper.writeValue(response.getOutputStream(), apiError);

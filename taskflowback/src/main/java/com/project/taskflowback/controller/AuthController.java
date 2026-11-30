@@ -1,8 +1,8 @@
 package com.project.taskflowback.controller;
 
-import com.project.taskflowback.dto.AuthResponse;
-import com.project.taskflowback.dto.LoginRequest;
-import com.project.taskflowback.service.AuthService;
+import com.project.taskflowback.dto.security.AuthResponse;
+import com.project.taskflowback.dto.security.LoginRequest;
+import com.project.taskflowback.service.security.AuthService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;

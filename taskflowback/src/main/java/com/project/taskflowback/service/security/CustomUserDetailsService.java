@@ -1,6 +1,6 @@
-package com.project.taskflowback.service;
+package com.project.taskflowback.service.security;
 
-import com.project.taskflowback.model.User;
+import com.project.taskflowback.model.security.User;
 import com.project.taskflowback.repository.UserRepository;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetailsService;

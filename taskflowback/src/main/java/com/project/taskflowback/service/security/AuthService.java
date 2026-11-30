@@ -1,9 +1,8 @@
-package com.project.taskflowback.service;
+package com.project.taskflowback.service.security;
 
-import com.project.taskflowback.dto.AuthResponse;
-import com.project.taskflowback.dto.LoginRequest;
+import com.project.taskflowback.dto.security.AuthResponse;
+import com.project.taskflowback.dto.security.LoginRequest;
 import com.project.taskflowback.exception.InvalidCredentialsException;
-
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -15,8 +14,6 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
-import org.springframework.security.web.csrf.CsrfToken;
-
 import org.springframework.stereotype.Service;
 
 import java.util.List;

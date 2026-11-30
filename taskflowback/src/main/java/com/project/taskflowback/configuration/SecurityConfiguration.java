@@ -1,7 +1,7 @@
 package com.project.taskflowback.configuration;
 
-import com.project.taskflowback.exception.RestAccessDeniedHandler;
-import com.project.taskflowback.exception.RestAuthenticationEntryPoint;
+import com.project.taskflowback.exception.handler.RestAccessDeniedHandler;
+import com.project.taskflowback.exception.handler.RestAuthenticationEntryPoint;
 import com.project.taskflowback.security.SpaCsrfTokenRequestHandler;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;

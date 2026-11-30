@@ -1,6 +1,6 @@
-package com.project.taskflowback.service;
+package com.project.taskflowback.service.security;
 
-import com.project.taskflowback.model.User;
+import com.project.taskflowback.model.security.User;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;

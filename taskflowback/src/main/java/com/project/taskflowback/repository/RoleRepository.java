@@ -1,7 +1,7 @@
 package com.project.taskflowback.repository;
 
-import com.project.taskflowback.model.Role;
-import com.project.taskflowback.model.RoleName;
+import com.project.taskflowback.model.security.Role;
+import com.project.taskflowback.model.security.RoleName;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 

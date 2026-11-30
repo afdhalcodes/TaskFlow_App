@@ -1,4 +1,4 @@
-package com.project.taskflowback.dto;
+package com.project.taskflowback.dto.department;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
