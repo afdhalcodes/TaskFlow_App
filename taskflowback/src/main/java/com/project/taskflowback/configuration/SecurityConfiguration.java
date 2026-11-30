@@ -3,17 +3,20 @@ package com.project.taskflowback.configuration;
 import com.project.taskflowback.exception.handler.RestAccessDeniedHandler;
 import com.project.taskflowback.exception.handler.RestAuthenticationEntryPoint;
 import com.project.taskflowback.security.SpaCsrfTokenRequestHandler;
+import com.project.taskflowback.service.security.UserPrincipal;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
@@ -119,9 +122,21 @@ public class SecurityConfiguration {
                                 "/api/auth/csrf"
                         )
                         .permitAll()
+                        .requestMatchers(
+                                "/api/auth/change-password",
+                                "/api/auth/me",
+                                "/api/auth/logout"
+                        ).authenticated()
 
-                        .anyRequest()
-                        .authenticated()
+                        .anyRequest().access((authentication, context) -> {
+
+                            Authentication currentAuthentication = authentication.get();
+
+                            return new AuthorizationDecision(
+                                    currentAuthentication.getPrincipal() instanceof UserPrincipal userPrincipal
+                                            && !userPrincipal.isMustChangePassword()
+                            );
+                        })
                 )
                 .exceptionHandling(exception -> exception
                         .authenticationEntryPoint(authenticationEntryPoint)

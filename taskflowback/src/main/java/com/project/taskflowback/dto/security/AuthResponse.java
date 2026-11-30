@@ -6,6 +6,7 @@ public record AuthResponse(
         Long id,
         String username,
         String email,
-        List<String> roles
+        List<String> roles,
+        boolean mustChangePassword
 ) {
 }

@@ -115,6 +115,7 @@ public class AdminInitializer implements CommandLineRunner{
         admin.setUsername(adminUsername);
         admin.setEmail(adminEmail);
         admin.setPassword(passwordEncoder.encode(adminPassword));
+        admin.setMustChangePassword(false);
         admin.setEnabled(true);
         admin.setRoles(new HashSet<>(java.util.Set.of(adminRole)));
 

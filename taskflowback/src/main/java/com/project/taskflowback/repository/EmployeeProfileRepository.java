@@ -1,11 +1,13 @@
 package com.project.taskflowback.repository;
 
 import com.project.taskflowback.model.EmployeeProfile;
+import com.project.taskflowback.model.security.RoleName;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 @Repository
 public interface EmployeeProfileRepository extends JpaRepository<EmployeeProfile,Long> {
@@ -29,5 +31,10 @@ public interface EmployeeProfileRepository extends JpaRepository<EmployeeProfile
     List<EmployeeProfile> findByFullNameContainingIgnoreCaseOrEmployeeCodeContainingIgnoreCase(
             String fullName,
             String employeeCode
+    );
+
+    // Find employees who have any of the specified roles.
+    List<EmployeeProfile> findDistinctByUser_Roles_RoleNameIn(
+            Set<RoleName> roleNames
     );
 }

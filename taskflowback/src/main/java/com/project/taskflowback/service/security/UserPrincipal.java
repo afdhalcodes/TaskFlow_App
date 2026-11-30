@@ -14,7 +14,10 @@ public class UserPrincipal implements UserDetails {
     private final User user;
     private final List<SimpleGrantedAuthority> authorities;
 
-    public UserPrincipal(User user,List<SimpleGrantedAuthority> authorities) {
+    public UserPrincipal(
+            User user,
+            List<SimpleGrantedAuthority> authorities
+    ) {
         this.user = user;
         this.authorities = authorities;
     }
@@ -45,6 +48,16 @@ public class UserPrincipal implements UserDetails {
 
     public String getEmail() {
         return user.getEmail();
+    }
+
+    public boolean isMustChangePassword() {
+        return user.isMustChangePassword();
+    }
+
+    // Keep the current session principal synchronized after a password change.
+    public void updatePassword(String encodedPassword) {
+        user.setPassword(encodedPassword);
+        user.setMustChangePassword(false);
     }
 
     @Override
