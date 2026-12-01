@@ -119,7 +119,8 @@ public class SecurityConfiguration {
 
                         .requestMatchers(
                                 "/api/auth/login",
-                                "/api/auth/csrf"
+                                "/api/auth/csrf",
+                                "/api/auth/session"
                         )
                         .permitAll()
                         .requestMatchers(

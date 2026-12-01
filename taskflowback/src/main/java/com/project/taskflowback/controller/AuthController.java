@@ -1,11 +1,8 @@
 package com.project.taskflowback.controller;
 
-import com.project.taskflowback.dto.security.AuthResponse;
-import com.project.taskflowback.dto.security.ChangePasswordRequest;
-import com.project.taskflowback.dto.security.ChangePasswordResponse;
-import com.project.taskflowback.dto.security.LoginRequest;
+import com.project.taskflowback.dto.security.*;
 import com.project.taskflowback.service.security.AuthService;
-
+import com.project.taskflowback.service.security.UserPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -66,5 +63,17 @@ public class AuthController {
                 authService.changePassword(request, authentication);
 
         return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/session")
+    public ResponseEntity<SessionResponse> getSession(Authentication authentication) {
+        if (authentication == null
+                || !(authentication.getPrincipal() instanceof UserPrincipal)) {
+            return ResponseEntity.ok(new SessionResponse(false, null));
+        }
+
+        return ResponseEntity.ok(
+                new SessionResponse(true, authService.getCurrentUser(authentication))
+        );
     }
 }
