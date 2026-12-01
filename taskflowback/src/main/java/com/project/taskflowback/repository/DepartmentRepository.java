@@ -10,6 +10,8 @@ import java.util.Optional;
 @Repository
 public interface DepartmentRepository extends JpaRepository<Department,Long> {
 
+    List<Department> findAllByDepartmentHead_Id(Long employeeId);
+
     // Gets the department info based on the department name
     Optional<Department> findByDepartmentNameIgnoreCase(String departmentName);
 

@@ -1,9 +1,6 @@
 package com.project.taskflowback.service;
 
-import com.project.taskflowback.dto.client.ClientCreateRequest;
-import com.project.taskflowback.dto.client.ClientResponse;
-import com.project.taskflowback.dto.client.ClientStatusRequest;
-import com.project.taskflowback.dto.client.ClientUpdateRequest;
+import com.project.taskflowback.dto.client.*;
 import com.project.taskflowback.exception.ResourceAlreadyExistsException;
 import com.project.taskflowback.exception.ResourceNotFoundException;
 import com.project.taskflowback.model.Client;
@@ -15,14 +12,13 @@ import com.project.taskflowback.repository.ClientRepository;
 import com.project.taskflowback.repository.EmployeeProfileRepository;
 import com.project.taskflowback.repository.UserRepository;
 import com.project.taskflowback.service.security.UserPrincipal;
-import com.project.taskflowback.dto.client.ClientManagerAssignmentRequest;
-
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.Locale;
@@ -140,6 +136,33 @@ public class ClientService {
 
         return mapToResponse(client);
     }
+
+    @Transactional(readOnly = true)
+    public List<ClientManagerOptionResponse> getEligibleManagers(Authentication authentication) {
+        Set<RoleName> userRoles = getUserRoles(authentication);
+        if (!hasAdminOrManagerRole(userRoles)) {
+            throw new AccessDeniedException(
+                    "You do not have permission to view client managers"
+            );
+        }
+
+        return employeeProfileRepository
+                .findDistinctByUser_Roles_RoleNameIn(Set.of(RoleName.ROLE_MANAGER))
+                .stream()
+                .filter(emp -> emp.getUser().isEnabled())
+                .sorted(Comparator.comparing(
+                        EmployeeProfile::getFullName,
+                        String.CASE_INSENSITIVE_ORDER
+                ))
+                .map(emp -> new ClientManagerOptionResponse(
+                        emp.getId(),
+                        emp.getFullName(),
+                        emp.getEmployeeCode(),
+                        emp.getDesignation()
+                ))
+                .toList();
+    }
+
 
     @Transactional
     public ClientResponse updateClient(

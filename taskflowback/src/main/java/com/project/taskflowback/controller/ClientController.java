@@ -76,6 +76,15 @@ public class ClientController {
         );
     }
 
+    @GetMapping("/managers")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    public ResponseEntity<List<ClientManagerOptionResponse>> getEligibleManagers(
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(clientService.getEligibleManagers(authentication));
+    }
+    
+
     // UPDATE CLIENT STATUS
     @PatchMapping("/{id}/status")
     @PreAuthorize("hasRole('ADMIN')")

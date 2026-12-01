@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import logoWithName from '../assets/logo_with_name.png';
 import { getHomePathForUser, useAuth } from '../context/AuthContext';
 import './AuthPages.css';
 
@@ -54,7 +55,12 @@ export default function ChangePasswordPage() {
     <div className="auth-shell">
       <div className="auth-card">
         <div className="auth-brand">
-          <div className="auth-badge staff">Security Update Required</div>
+          <div className="auth-brand-top">
+            <div className="auth-logo-wrap">
+              <img src={logoWithName} alt="Taskflow" className="auth-logo-img" />
+            </div>
+            <div className="auth-badge staff">Security Update Required</div>
+          </div>
           <h1>Set Your Password</h1>
           <p className="auth-subtitle">
             Welcome, <strong>{user?.username}</strong>. Please update your temporary password before continuing.

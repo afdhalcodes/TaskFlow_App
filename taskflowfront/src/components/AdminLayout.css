@@ -1,82 +1,97 @@
 .admin-shell {
   min-height: 100vh;
   display: flex;
-  background: #f8fafc;
-  color: #0f172a;
+  background: var(--bg-app);
+  color: var(--text-primary);
 }
 
 .admin-sidebar {
-  width: 250px;
+  width: 256px;
   flex-shrink: 0;
-  background: #0f172a;
-  color: #e2e8f0;
+  background: #0b0e16;
+  border-right: 1px solid rgba(255, 255, 255, 0.09);
+  color: #cbd5e1;
   display: flex;
   flex-direction: column;
-  padding: 20px 16px;
+  padding: 22px 16px;
 }
 
 .sidebar-brand {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 4px 8px 20px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  padding: 4px 6px 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .brand-mark {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: #4f46e5;
-  color: #ffffff;
-  font-weight: 700;
-  font-size: 14px;
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+  background: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  padding: 0;
   display: grid;
   place-items: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+
+.brand-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform: scale(1.42);
+  display: block;
 }
 
 .brand-name {
-  font-weight: 700;
-  font-size: 16px;
+  font-weight: 600;
+  font-size: 16.5px;
   color: #ffffff;
+  letter-spacing: -0.01em;
 }
 
 .brand-role {
-  font-size: 12px;
+  font-size: 11.5px;
   color: #94a3b8;
 }
 
 .sidebar-nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   margin-top: 20px;
   flex: 1;
 }
 
 .nav-item {
-  padding: 10px 12px;
-  border-radius: 8px;
-  color: #cbd5e1;
+  padding: 10px 14px;
+  border-radius: 10px;
+  color: #94a3b8;
   text-decoration: none;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
-  transition: background-color 0.15s, color 0.15s;
+  border: 1px solid transparent;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
 }
 
 .nav-item:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
+  background: rgba(255, 255, 255, 0.05);
+  color: #f8fafc;
 }
 
 .nav-item.active {
-  background: #4f46e5;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
   color: #ffffff;
   font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 .sidebar-footer {
-  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
   padding-top: 16px;
   display: flex;
   flex-direction: column;
@@ -84,7 +99,10 @@
 }
 
 .user-pill {
-  padding: 0 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 .user-name {
@@ -94,24 +112,27 @@
 }
 
 .user-email {
-  font-size: 12px;
+  font-size: 11.5px;
   color: #94a3b8;
   word-break: break-all;
 }
 
 .sidebar-logout {
-  padding: 8px 12px;
-  border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  background: transparent;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
   color: #e2e8f0;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
 }
 
 .sidebar-logout:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.26);
+  color: #ffffff;
 }
 
 .admin-main {
@@ -122,8 +143,9 @@
 }
 
 .admin-header {
-  background: #ffffff;
-  border-bottom: 1px solid #e2e8f0;
+  background: rgba(15, 19, 29, 0.72);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
   padding: 20px 32px;
   display: flex;
   align-items: center;
@@ -134,14 +156,15 @@
 .admin-header h1 {
   margin: 0;
   font-size: 22px;
-  font-weight: 700;
-  color: #0f172a;
+  font-weight: 600;
+  color: #ffffff;
+  letter-spacing: -0.02em;
 }
 
 .header-subtitle {
-  margin: 4px 0 0;
-  font-size: 14px;
-  color: #64748b;
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  color: #94a3b8;
 }
 
 .header-actions {
@@ -152,7 +175,7 @@
 
 .admin-content {
   padding: 28px 32px;
-  max-width: 1280px;
+  max-width: 1320px;
   width: 100%;
 }
 
@@ -162,6 +185,8 @@
   }
   .admin-sidebar {
     width: 100%;
+    border-right: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.09);
   }
   .admin-header,
   .admin-content {

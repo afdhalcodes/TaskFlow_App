@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import logoWithName from '../assets/logo_with_name.png';
 import { getHomePathForUser, useAuth } from '../context/AuthContext';
 import './AuthPages.css';
 
@@ -54,10 +55,15 @@ export default function LoginPage({ mode = 'staff' }) {
     <div className="auth-shell">
       <div className="auth-card">
         <div className="auth-brand">
-          <div className={`auth-badge ${isAdminPortal ? 'admin' : 'staff'}`}>
-            {isAdminPortal ? 'Admin Portal' : 'Team Workspace'}
+          <div className="auth-brand-top">
+            <div className="auth-logo-wrap">
+              <img src={logoWithName} alt="Taskflow" className="auth-logo-img" />
+            </div>
+            <div className={`auth-badge ${isAdminPortal ? 'admin' : 'staff'}`}>
+              {isAdminPortal ? 'Admin Portal' : 'Team Workspace'}
+            </div>
           </div>
-          <h1>Taskflow</h1>
+          <h1>{isAdminPortal ? 'Admin Sign In' : 'Welcome Back'}</h1>
           <p className="auth-subtitle">
             {isAdminPortal
               ? 'Sign in with an administrator account to manage organization setup.'
@@ -96,7 +102,9 @@ export default function LoginPage({ mode = 'staff' }) {
               type="text"
               autoComplete="username"
               placeholder={
-                isAdminPortal ? 'admin or admin@taskflow.local' : 'e.g. mgr.alice or alice@taskflow.local'
+                isAdminPortal
+                  ? 'admin or admin@taskflow.local'
+                  : 'e.g. mgr.alice or alice.morgan@taskflow.local'
               }
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}

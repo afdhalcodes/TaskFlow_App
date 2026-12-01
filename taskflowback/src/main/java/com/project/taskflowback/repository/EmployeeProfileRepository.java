@@ -12,6 +12,8 @@ import java.util.Set;
 @Repository
 public interface EmployeeProfileRepository extends JpaRepository<EmployeeProfile,Long> {
 
+    boolean existsByEmployeeCodeIgnoreCaseAndIdNot(String employeeCode, Long id);
+
     // Find Profile using the employee code
     Optional<EmployeeProfile> findByEmployeeCodeIgnoreCase(String employeeCode);
 

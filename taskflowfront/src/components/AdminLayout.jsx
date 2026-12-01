@@ -1,40 +1,82 @@
 import { NavLink, useNavigate } from 'react-router-dom';
+import logoIcon from '../assets/logo.png';
 import { useAuth } from '../context/AuthContext';
 import './AdminLayout.css';
 
-export default function AdminLayout({ title, subtitle, actions, children }) {
+const PORTAL_CONFIG = {
+  admin: {
+    label: 'Admin Console',
+    logoutRedirect: '/admin/login',
+    nav: [
+      { to: '/admin/dashboard', label: 'Overview' },
+      { to: '/admin/departments', label: 'Departments' },
+      { to: '/admin/employees', label: 'Employees' },
+      { to: '/admin/clients', label: 'Clients' },
+    ],
+  },
+  manager: {
+    label: 'Manager Workspace',
+    logoutRedirect: '/login',
+    nav: [
+      { to: '/manager/dashboard', label: 'Overview' },
+      { to: '/manager/clients', label: 'Clients' },
+      { to: '/manager/team', label: 'Team Directory' },
+    ],
+  },
+  lead: {
+    label: 'Team Lead Workspace',
+    logoutRedirect: '/login',
+    nav: [
+      { to: '/lead/dashboard', label: 'Overview' },
+      { to: '/lead/team', label: 'Team Directory' },
+    ],
+  },
+  employee: {
+    label: 'Employee Workspace',
+    logoutRedirect: '/login',
+    nav: [{ to: '/employee/dashboard', label: 'Overview' }],
+  },
+};
+
+export default function AdminLayout({
+  portal = 'admin',
+  title,
+  subtitle,
+  actions,
+  children,
+}) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const config = PORTAL_CONFIG[portal] || PORTAL_CONFIG.admin;
 
   const handleLogout = async () => {
     await logout();
-    navigate('/admin/login', { replace: true });
+    navigate(config.logoutRedirect, { replace: true });
   };
 
   return (
     <div className="admin-shell">
       <aside className="admin-sidebar">
         <div className="sidebar-brand">
-          <span className="brand-mark">TF</span>
+          <span className="brand-mark">
+            <img src={logoIcon} alt="Taskflow logo" className="brand-logo-img" />
+          </span>
           <div>
             <div className="brand-name">Taskflow</div>
-            <div className="brand-role">Admin Console</div>
+            <div className="brand-role">{config.label}</div>
           </div>
         </div>
 
-        <nav className="sidebar-nav" aria-label="Admin navigation">
-          <NavLink
-            to="/admin/dashboard"
-            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-          >
-            Overview
-          </NavLink>
-          <NavLink
-            to="/admin/departments"
-            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-          >
-            Departments
-          </NavLink>
+        <nav className="sidebar-nav" aria-label="Workspace navigation">
+          {config.nav.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+            >
+              {item.label}
+            </NavLink>
+          ))}
         </nav>
 
         <div className="sidebar-footer">

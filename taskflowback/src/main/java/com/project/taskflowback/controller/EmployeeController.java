@@ -1,12 +1,10 @@
 package com.project.taskflowback.controller;
 
-import com.project.taskflowback.dto.employee.EmployeeCreateRequest;
-import com.project.taskflowback.dto.employee.EmployeeCreateResponse;
-import com.project.taskflowback.dto.employee.EmployeeResponse;
+import com.project.taskflowback.dto.employee.*;
+import com.project.taskflowback.model.security.RoleName;
 import com.project.taskflowback.service.EmployeeProvisioningService;
 import com.project.taskflowback.service.EmployeeService;
 import jakarta.validation.Valid;
-
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -35,7 +33,6 @@ public class EmployeeController {
     public ResponseEntity<EmployeeCreateResponse> createEmployee(
             @Valid @RequestBody EmployeeCreateRequest request
     ) {
-
         EmployeeCreateResponse response =
                 employeeProvisioningService.createEmployee(request);
 
@@ -46,13 +43,25 @@ public class EmployeeController {
 
     @GetMapping
     public ResponseEntity<List<EmployeeResponse>> getAllEmployees(
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) RoleName role,
+            @RequestParam(required = false) Long departmentId,
+            @RequestParam(required = false) Boolean enabled,
+            @RequestParam(required = false) Long reportsToId,
             Authentication authentication
     ) {
-
-        List<EmployeeResponse> employees =
-                employeeService.getAllEmployees(authentication);
+        List<EmployeeResponse> employees = employeeService.getAllEmployees(
+                search, role, departmentId, enabled, reportsToId, authentication
+        );
 
         return ResponseEntity.ok(employees);
+    }
+
+    @GetMapping("/me")
+    public ResponseEntity<EmployeeResponse> getMyProfile(
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(employeeService.getMyProfile(authentication));
     }
 
     @GetMapping("/{id}")
@@ -60,10 +69,32 @@ public class EmployeeController {
             @PathVariable Long id,
             Authentication authentication
     ) {
+        return ResponseEntity.ok(
+                employeeService.getEmployeeById(id, authentication)
+        );
+    }
 
-        EmployeeResponse response =
-                employeeService.getEmployeeById(id, authentication);
+    @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<EmployeeResponse> updateEmployee(
+            @PathVariable Long id,
+            @Valid @RequestBody EmployeeUpdateRequest request,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(
+                employeeService.updateEmployee(id, request, authentication)
+        );
+    }
 
-        return ResponseEntity.ok(response);
+    @PatchMapping("/{id}/status")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<EmployeeResponse> updateEmployeeStatus(
+            @PathVariable Long id,
+            @Valid @RequestBody EmployeeStatusRequest request,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(
+                employeeService.updateEmployeeStatus(id, request, authentication)
+        );
     }
 }

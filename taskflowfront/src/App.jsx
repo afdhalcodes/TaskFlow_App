@@ -1,39 +1,40 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
+import AdminLayout from './components/AdminLayout';
 import ProtectedRoute from './components/ProtectedRoute';
 import { AuthProvider, getHomePathForUser, useAuth } from './context/AuthContext';
 import AdminDashboardPage from './pages/admin/AdminDashboardPage';
 import DepartmentsPage from './pages/admin/DepartmentsPage';
+import EmployeesPage from './pages/admin/EmployeesPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
 import LoginPage from './pages/LoginPage';
+import TeamDirectoryPage from './pages/team/TeamDirectoryPage';
+import ClientsPage from './pages/clients/ClientsPage';
 
-function WorkspacePlaceholder({ title }) {
-  const { user, logout } = useAuth();
+function RoleOverview({ portal, title, teamPath }) {
+  const { user } = useAuth();
 
   return (
-    <div style={{ maxWidth: 720, margin: '64px auto', padding: 24, background: '#fff', borderRadius: 12, border: '1px solid #e2e8f0' }}>
-      <h2 style={{ marginTop: 0 }}>{title}</h2>
-      <p>
-        Signed in as <strong>{user?.username}</strong> ({user?.email})
-      </p>
-      <p>
-        Roles: <code>{user?.roles?.join(', ')}</code>
-      </p>
-      <button
-        type="button"
-        onClick={logout}
-        style={{
-          marginTop: 12,
-          padding: '8px 16px',
-          borderRadius: 8,
-          border: '1px solid #cbd5e1',
-          background: '#f8fafc',
-          cursor: 'pointer',
-          fontWeight: 600,
-        }}
-      >
-        Sign out
-      </button>
-    </div>
+    <AdminLayout
+      portal={portal}
+      title={title}
+      subtitle={`Signed in as ${user?.username} (${user?.email})`}
+    >
+      <div className="panel-card">
+        <h2 className="panel-title">Workspace Ready</h2>
+        <p className="panel-subtitle">
+          Active roles: {(user?.roles || []).map((r) => r.replace('ROLE_', '')).join(', ')}
+        </p>
+        {teamPath && (
+          <Link
+            to={teamPath}
+            className="btn-primary"
+            style={{ display: 'inline-block', textDecoration: 'none' }}
+          >
+            Open Team Directory
+          </Link>
+        )}
+      </div>
+    </AdminLayout>
   );
 }
 
@@ -69,7 +70,6 @@ export default function App() {
               </ProtectedRoute>
             }
           />
-
           <Route
             path="/admin/departments"
             element={
@@ -78,12 +78,32 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/admin/employees"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_ADMIN']}>
+                <EmployeesPage />
+              </ProtectedRoute>
+            }
+          />
 
           <Route
             path="/manager/dashboard"
             element={
               <ProtectedRoute allowedRoles={['ROLE_MANAGER']}>
-                <WorkspacePlaceholder title="Manager Workspace" />
+                <RoleOverview
+                  portal="manager"
+                  title="Manager Overview"
+                  teamPath="/manager/team"
+                />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/manager/team"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_MANAGER']}>
+                <TeamDirectoryPage portal="manager" />
               </ProtectedRoute>
             }
           />
@@ -92,7 +112,19 @@ export default function App() {
             path="/lead/dashboard"
             element={
               <ProtectedRoute allowedRoles={['ROLE_TEAM_LEAD']}>
-                <WorkspacePlaceholder title="Team Lead Workspace" />
+                <RoleOverview
+                  portal="lead"
+                  title="Team Lead Overview"
+                  teamPath="/lead/team"
+                />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/lead/team"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_TEAM_LEAD']}>
+                <TeamDirectoryPage portal="lead" />
               </ProtectedRoute>
             }
           />
@@ -101,7 +133,25 @@ export default function App() {
             path="/employee/dashboard"
             element={
               <ProtectedRoute allowedRoles={['ROLE_EMPLOYEE']}>
-                <WorkspacePlaceholder title="Employee Workspace" />
+                <RoleOverview portal="employee" title="Employee Overview" />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/admin/clients"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_ADMIN']}>
+                <ClientsPage portal="admin" />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/manager/clients"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_MANAGER']}>
+                <ClientsPage portal="manager" />
               </ProtectedRoute>
             }
           />

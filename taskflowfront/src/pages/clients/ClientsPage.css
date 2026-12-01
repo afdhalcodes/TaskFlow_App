@@ -1,0 +1,11 @@
+@import '../admin/EmployeesPage.css';
+
+.contact-sub {
+  font-size: 12px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.detail-full {
+  grid-column: 1 / -1;
+}
