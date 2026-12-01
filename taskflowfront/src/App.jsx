@@ -1,6 +1,8 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute';
 import { AuthProvider, getHomePathForUser, useAuth } from './context/AuthContext';
+import AdminDashboardPage from './pages/admin/AdminDashboardPage';
+import DepartmentsPage from './pages/admin/DepartmentsPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
 import LoginPage from './pages/LoginPage';
 
@@ -63,7 +65,16 @@ export default function App() {
             path="/admin/dashboard"
             element={
               <ProtectedRoute allowedRoles={['ROLE_ADMIN']}>
-                <WorkspacePlaceholder title="Admin Workspace" />
+                <AdminDashboardPage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/admin/departments"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_ADMIN']}>
+                <DepartmentsPage />
               </ProtectedRoute>
             }
           />
