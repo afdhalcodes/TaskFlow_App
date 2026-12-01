@@ -90,8 +90,9 @@ public class ClientController {
         );
     }
 
+    // ASSIGN / REASSIGN CLIENT MANAGER (Admin, or the client's current Manager)
     @PatchMapping("/{id}/manager")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     public ResponseEntity<ClientResponse> reassignClientManager(
             @PathVariable Long id,
             @Valid @RequestBody ClientManagerAssignmentRequest request,

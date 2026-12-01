@@ -8,6 +8,7 @@ import com.project.taskflowback.exception.ResourceAlreadyExistsException;
 import com.project.taskflowback.exception.ResourceNotFoundException;
 import com.project.taskflowback.model.Client;
 import com.project.taskflowback.model.EmployeeProfile;
+import com.project.taskflowback.model.HierarchyNode;
 import com.project.taskflowback.model.security.RoleName;
 import com.project.taskflowback.model.security.User;
 import com.project.taskflowback.repository.ClientRepository;
@@ -33,15 +34,18 @@ public class ClientService {
     private final ClientRepository clientRepository;
     private final EmployeeProfileRepository employeeProfileRepository;
     private final UserRepository userRepository;
+    private final HierarchyNodeService hierarchyNodeService;
 
     public ClientService(
             ClientRepository clientRepository,
             EmployeeProfileRepository employeeProfileRepository,
-            UserRepository userRepository
+            UserRepository userRepository,
+            HierarchyNodeService hierarchyNodeService
     ) {
         this.clientRepository = clientRepository;
         this.employeeProfileRepository = employeeProfileRepository;
         this.userRepository = userRepository;
+        this.hierarchyNodeService = hierarchyNodeService;
     }
 
     @Transactional
@@ -74,8 +78,12 @@ public class ClientService {
         // Get the currently authenticated user.
         User createdBy = getAuthenticatedUser(authentication);
 
+        // Every client is the root node of its own hierarchy.
+        HierarchyNode node = hierarchyNodeService.createClientNode();
+
         Client client = new Client();
 
+        client.setNode(node);
         client.setClientName(clientName);
         client.setContactPerson(request.contactPerson().trim());
         client.setEmail(normalizeEmail(request.email()));
@@ -226,15 +234,36 @@ public class ClientService {
             ClientManagerAssignmentRequest request,
             Authentication authentication
     ) {
-        // Only Admin can reassign a client.
-        if (!getUserRoles(authentication).contains(RoleName.ROLE_ADMIN)) {
-            throw new AccessDeniedException(
-                    "Only Admin can reassign a client."
-            );
-        }
+        Set<RoleName> userRoles = getUserRoles(authentication);
 
         // Find the existing client.
         Client client = findClientById(clientId);
+
+        // Admin can reassign any client. A Manager can only hand over
+        // a client that is currently assigned to them.
+        if (!userRoles.contains(RoleName.ROLE_ADMIN)) {
+
+            if (!userRoles.contains(RoleName.ROLE_MANAGER)) {
+                throw new AccessDeniedException(
+                        "Only Admin or Manager can reassign a client."
+                );
+            }
+
+            EmployeeProfile currentManager =
+                    employeeProfileRepository.findByUser_Id(
+                            getPrincipal(authentication).getId()
+                    ).orElseThrow(() ->
+                            new AccessDeniedException(
+                                    "Manager profile not found"
+                            )
+                    );
+
+            if (!client.getManager().getId().equals(currentManager.getId())) {
+                throw new AccessDeniedException(
+                        "You can only reassign clients assigned to you"
+                );
+            }
+        }
 
         // Validate the new manager and retrieve their employee profile.
         EmployeeProfile newManager = resolveManager(

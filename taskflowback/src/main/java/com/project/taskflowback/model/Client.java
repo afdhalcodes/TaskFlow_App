@@ -17,9 +17,14 @@ import java.time.LocalDateTime;
 )
 public class Client {
 
+    // Shared primary key: the client's id IS its hierarchy node id.
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @OneToOne(fetch = FetchType.LAZY, optional = false)
+    @MapsId
+    @JoinColumn(name = "id")
+    private HierarchyNode node;
 
     @Column(name = "client_name", nullable = false, length = 150)
     private String clientName;
@@ -77,6 +82,14 @@ public class Client {
 
     public Long getId() {
         return id;
+    }
+
+    public HierarchyNode getNode() {
+        return node;
+    }
+
+    public void setNode(HierarchyNode node) {
+        this.node = node;
     }
 
     public String getClientName() {
