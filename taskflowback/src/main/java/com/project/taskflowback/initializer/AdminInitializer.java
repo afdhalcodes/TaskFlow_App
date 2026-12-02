@@ -1,8 +1,12 @@
 package com.project.taskflowback.initializer;
 
+import com.project.taskflowback.model.Department;
+import com.project.taskflowback.model.EmployeeProfile;
 import com.project.taskflowback.model.security.Role;
 import com.project.taskflowback.model.security.RoleName;
 import com.project.taskflowback.model.security.User;
+import com.project.taskflowback.repository.DepartmentRepository;
+import com.project.taskflowback.repository.EmployeeProfileRepository;
 import com.project.taskflowback.repository.RoleRepository;
 import com.project.taskflowback.repository.UserRepository;
 
@@ -17,18 +21,23 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDate;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 @Order(2)
 @Component
-public class AdminInitializer implements CommandLineRunner{
+public class AdminInitializer implements CommandLineRunner {
 
     private static final Logger logger =
             LoggerFactory.getLogger(AdminInitializer.class);
 
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
+    private final EmployeeProfileRepository employeeProfileRepository;
+    private final DepartmentRepository departmentRepository;
     private final PasswordEncoder passwordEncoder;
 
     @Value("${app.bootstrap-admin.username:}")
@@ -43,10 +52,14 @@ public class AdminInitializer implements CommandLineRunner{
     public AdminInitializer(
             UserRepository userRepository,
             RoleRepository roleRepository,
+            EmployeeProfileRepository employeeProfileRepository,
+            DepartmentRepository departmentRepository,
             PasswordEncoder passwordEncoder
     ) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
+        this.employeeProfileRepository = employeeProfileRepository;
+        this.departmentRepository = departmentRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -79,6 +92,7 @@ public class AdminInitializer implements CommandLineRunner{
 
             if (isAdmin) {
                 logger.info("Initial Admin account already exists.");
+                ensureAdminEmployeeProfile(existingUser);
                 return;
             }
 
@@ -117,11 +131,50 @@ public class AdminInitializer implements CommandLineRunner{
         admin.setPassword(passwordEncoder.encode(adminPassword));
         admin.setMustChangePassword(false);
         admin.setEnabled(true);
-        admin.setRoles(new HashSet<>(java.util.Set.of(adminRole)));
+        admin.setRoles(new HashSet<>(Set.of(adminRole)));
 
-        userRepository.save(admin);
+        User savedAdmin = userRepository.save(admin);
+        ensureAdminEmployeeProfile(savedAdmin);
 
         logger.info("Initial Admin account created successfully.");
+    }
+
+    private void ensureAdminEmployeeProfile(User adminUser) {
+        if (employeeProfileRepository.existsByUser_Id(adminUser.getId())) {
+            return;
+        }
+
+        String employeeCode = resolveAdminEmployeeCode();
+        List<Department> activeDepartments =
+                departmentRepository.findAllByActiveTrueOrderByDepartmentNameAsc();
+        Set<Department> departments = activeDepartments.isEmpty()
+                ? new HashSet<>()
+                : new HashSet<>(Set.of(activeDepartments.get(0)));
+
+        EmployeeProfile profile = new EmployeeProfile();
+        profile.setUser(adminUser);
+        profile.setEmployeeCode(employeeCode);
+        profile.setFullName("System Administrator");
+        profile.setDesignation("System Administrator");
+        profile.setJoiningDate(LocalDate.now());
+        profile.setDepartments(departments);
+
+        employeeProfileRepository.save(profile);
+        logger.info(
+                "Created EmployeeProfile ({}) for initial Admin user '{}'.",
+                employeeCode,
+                adminUser.getUsername()
+        );
+    }
+
+    private String resolveAdminEmployeeCode() {
+        String candidate = "ADMIN001";
+        int sequence = 1;
+        while (employeeProfileRepository.existsByEmployeeCodeIgnoreCase(candidate)) {
+            sequence++;
+            candidate = String.format("ADMIN%03d", sequence);
+        }
+        return candidate;
     }
 
     private void validateConfiguration() {

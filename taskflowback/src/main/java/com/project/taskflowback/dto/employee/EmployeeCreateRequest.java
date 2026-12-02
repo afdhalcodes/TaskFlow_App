@@ -39,7 +39,8 @@ public record EmployeeCreateRequest(
         @NotNull(message = "Joining date is required")
         LocalDate joiningDate,
 
-        @NotEmpty(message = "At least one role must be assigned")
+        @NotEmpty(message = "A role must be assigned")
+        @Size(min = 1, max = 1, message = "Each user can only have a single role")
         Set<RoleName> roleNames,
 
         @NotEmpty(message = "At least one department must be assigned")

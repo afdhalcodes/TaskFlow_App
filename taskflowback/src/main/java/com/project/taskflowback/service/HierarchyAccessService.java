@@ -136,6 +136,26 @@ public class HierarchyAccessService {
         }
     }
 
+    /**
+     * Walks up reportsTo chain so a Manager sees both direct reports (e.g. Team Leads)
+     * and indirect reports (Employees reporting to those Team Leads).
+     */
+    @Transactional(readOnly = true)
+    public boolean isSubordinate(EmployeeProfile employee, Long supervisorProfileId) {
+        if (employee == null || supervisorProfileId == null) {
+            return false;
+        }
+        Set<Long> visited = new HashSet<>();
+        EmployeeProfile cursor = employee.getReportsTo();
+        while (cursor != null && visited.add(cursor.getId())) {
+            if (cursor.getId().equals(supervisorProfileId)) {
+                return true;
+            }
+            cursor = cursor.getReportsTo();
+        }
+        return false;
+    }
+
     public Set<Long> collectAncestorIdsIncludingSelf(HierarchyNode node) {
         Set<Long> ids = new HashSet<>();
         HierarchyNode cursor = node;

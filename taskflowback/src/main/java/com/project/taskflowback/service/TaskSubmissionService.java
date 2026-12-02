@@ -41,10 +41,17 @@ public class TaskSubmissionService {
     ) {
         Task task = taskService.findTaskById(taskId);
         EmployeeProfile submitter = accessService.getCurrentProfile(authentication);
+        LocalDateTime now = LocalDateTime.now();
 
         if (!task.getAssignedTo().getId().equals(submitter.getId())) {
             throw new AccessDeniedException(
                     "Only the employee assigned to this task can submit work"
+            );
+        }
+
+        if (task.getStartAt() != null && now.isBefore(task.getStartAt())) {
+            throw new AccessDeniedException(
+                    "This task is locked until " + task.getStartAt()
             );
         }
 
@@ -121,7 +128,7 @@ public class TaskSubmissionService {
             Authentication authentication
     ) {
         Task task = taskService.findTaskById(taskId);
-        accessService.assertCanManageBranch(task.getNode().getParent(), authentication);
+        assertCanReviewTask(task, authentication);
 
         TaskSubmission submission = submissionRepository
                 .findByIdAndTaskIdWithDetails(submissionId, taskId)
@@ -168,13 +175,34 @@ public class TaskSubmissionService {
         return mapToResponse(submissionRepository.save(submission));
     }
 
+    private void assertCanReviewTask(Task task, Authentication authentication) {
+        if (accessService.isAdmin(authentication)) {
+            return;
+        }
+        Long currentUserId = accessService.getPrincipal(authentication).getId();
+        Long profileId = accessService.getCurrentProfile(authentication).getId();
+        boolean allowed = task.getCreatedBy().getId().equals(currentUserId)
+                || accessService.isSubordinate(task.getAssignedTo(), profileId)
+                || accessService.canManageBranch(task.getNode().getParent(), profileId);
+
+        if (!allowed) {
+            throw new AccessDeniedException(
+                    "You do not have permission to review submissions for this task"
+            );
+        }
+    }
+
     private void assertCanViewSubmissions(Task task, Authentication authentication) {
         if (accessService.isAdmin(authentication)) {
             return;
         }
+        Long currentUserId = accessService.getPrincipal(authentication).getId();
         Long profileId = accessService.getCurrentProfile(authentication).getId();
         boolean isAssignee = task.getAssignedTo().getId().equals(profileId);
-        if (!isAssignee && !accessService.canManageBranch(task.getNode().getParent(), authentication)) {
+        if (!isAssignee
+                && !task.getCreatedBy().getId().equals(currentUserId)
+                && !accessService.isSubordinate(task.getAssignedTo(), profileId)
+                && !accessService.canManageBranch(task.getNode().getParent(), profileId)) {
             throw new AccessDeniedException(
                     "You do not have permission to view submissions for this task"
             );

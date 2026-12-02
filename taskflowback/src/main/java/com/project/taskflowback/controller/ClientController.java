@@ -83,7 +83,7 @@ public class ClientController {
     ) {
         return ResponseEntity.ok(clientService.getEligibleManagers(authentication));
     }
-    
+
 
     // UPDATE CLIENT STATUS
     @PatchMapping("/{id}/status")

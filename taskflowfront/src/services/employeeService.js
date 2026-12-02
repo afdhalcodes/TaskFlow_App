@@ -26,6 +26,11 @@ export const employeeService = {
       method: 'GET',
     }),
 
+  getAssignableLeads: () =>
+    apiRequest('/api/employees/assignable-leads', {
+      method: 'GET',
+    }),
+
   getById: (id) =>
     apiRequest(`/api/employees/${id}`, {
       method: 'GET',

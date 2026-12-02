@@ -12,6 +12,10 @@ const PORTAL_CONFIG = {
       { to: '/admin/departments', label: 'Departments' },
       { to: '/admin/employees', label: 'Employees' },
       { to: '/admin/clients', label: 'Clients' },
+      { to: '/admin/campaigns', label: 'Campaigns' },
+      { to: '/admin/projects', label: 'Projects' },
+      { to: '/admin/deliverables', label: 'Deliverables' },
+      { to: '/admin/tasks', label: 'Tasks' },
     ],
   },
   manager: {
@@ -20,6 +24,10 @@ const PORTAL_CONFIG = {
     nav: [
       { to: '/manager/dashboard', label: 'Overview' },
       { to: '/manager/clients', label: 'Clients' },
+      { to: '/manager/campaigns', label: 'Campaigns' },
+      { to: '/manager/projects', label: 'Projects' },
+      { to: '/manager/deliverables', label: 'Deliverables' },
+      { to: '/manager/tasks', label: 'Tasks' },
       { to: '/manager/team', label: 'Team Directory' },
     ],
   },
@@ -28,13 +36,23 @@ const PORTAL_CONFIG = {
     logoutRedirect: '/login',
     nav: [
       { to: '/lead/dashboard', label: 'Overview' },
+      { to: '/lead/campaigns', label: 'Campaigns' },
+      { to: '/lead/projects', label: 'Projects' },
+      { to: '/lead/deliverables', label: 'Deliverables' },
+      { to: '/lead/tasks', label: 'Tasks' },
       { to: '/lead/team', label: 'Team Directory' },
     ],
   },
   employee: {
     label: 'Employee Workspace',
     logoutRedirect: '/login',
-    nav: [{ to: '/employee/dashboard', label: 'Overview' }],
+    nav: [
+      { to: '/employee/dashboard', label: 'Overview' },
+      { to: '/employee/campaigns', label: 'Campaigns' },
+      { to: '/employee/projects', label: 'Projects' },
+      { to: '/employee/deliverables', label: 'Deliverables' },
+      { to: '/employee/tasks', label: 'My Tasks' },
+    ],
   },
 };
 

@@ -25,9 +25,8 @@ public class ProjectController {
         this.projectService = projectService;
     }
 
-    // CREATE PROJECT
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD')")
     public ResponseEntity<ProjectResponse> createProject(
             @Valid @RequestBody ProjectCreateRequest request,
             Authentication authentication
@@ -37,9 +36,8 @@ public class ProjectController {
                 .body(projectService.createProject(request, authentication));
     }
 
-    // LIST PROJECTS (optionally for one client): /api/projects?clientId=3
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD', 'EMPLOYEE')")
     public ResponseEntity<List<ProjectResponse>> getProjects(
             @RequestParam(required = false) Long clientId,
             Authentication authentication
@@ -49,9 +47,8 @@ public class ProjectController {
         );
     }
 
-    // GET PROJECT BY ID
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD', 'EMPLOYEE')")
     public ResponseEntity<ProjectResponse> getProjectById(
             @PathVariable Long id,
             Authentication authentication
@@ -61,9 +58,8 @@ public class ProjectController {
         );
     }
 
-    // UPDATE PROJECT DETAILS (name, description, dates)
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD')")
     public ResponseEntity<ProjectResponse> updateProject(
             @PathVariable Long id,
             @Valid @RequestBody ProjectUpdateRequest request,
@@ -74,9 +70,8 @@ public class ProjectController {
         );
     }
 
-    // UPDATE PROJECT STATUS
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD')")
     public ResponseEntity<ProjectResponse> updateProjectStatus(
             @PathVariable Long id,
             @Valid @RequestBody ProjectStatusRequest request,
@@ -87,10 +82,8 @@ public class ProjectController {
         );
     }
 
-    // ASSIGN / REASSIGN PROJECT MANAGER (Manager or Team Lead)
-    // Allowed for Admin, or the Manager assigned to the project's client.
     @PatchMapping("/{id}/manager")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD')")
     public ResponseEntity<ProjectResponse> reassignProjectManager(
             @PathVariable Long id,
             @Valid @RequestBody ProjectManagerAssignmentRequest request,

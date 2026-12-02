@@ -24,11 +24,13 @@ public record TaskResponse(
 
         Long createdByUserId,
         String createdByUsername,
+        String assignedByName,
 
         LocalDateTime startAt,
         LocalDateTime dueAt,
         TaskPriority priority,
         TaskStatus status,
+        boolean locked,
         boolean overdue,
         LocalDateTime completedAt,
 

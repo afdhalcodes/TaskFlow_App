@@ -7,26 +7,17 @@ import com.project.taskflowback.dto.project.ProjectStatusRequest;
 import com.project.taskflowback.dto.project.ProjectUpdateRequest;
 import com.project.taskflowback.exception.ResourceAlreadyExistsException;
 import com.project.taskflowback.exception.ResourceNotFoundException;
-import com.project.taskflowback.model.Client;
-import com.project.taskflowback.model.EmployeeProfile;
-import com.project.taskflowback.model.HierarchyNode;
-import com.project.taskflowback.model.NodeType;
-import com.project.taskflowback.model.Project;
+import com.project.taskflowback.model.*;
 import com.project.taskflowback.model.security.RoleName;
 import com.project.taskflowback.model.security.User;
-import com.project.taskflowback.repository.ClientRepository;
-import com.project.taskflowback.repository.EmployeeProfileRepository;
-import com.project.taskflowback.repository.ProjectRepository;
-import com.project.taskflowback.repository.UserRepository;
-import com.project.taskflowback.service.security.UserPrincipal;
+import com.project.taskflowback.repository.*;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -34,22 +25,28 @@ public class ProjectService {
 
     private final ProjectRepository projectRepository;
     private final ClientRepository clientRepository;
+    private final DeliverableRepository deliverableRepository;
+    private final TaskRepository taskRepository;
     private final EmployeeProfileRepository employeeProfileRepository;
-    private final UserRepository userRepository;
     private final HierarchyNodeService hierarchyNodeService;
+    private final HierarchyAccessService accessService;
 
     public ProjectService(
             ProjectRepository projectRepository,
             ClientRepository clientRepository,
+            DeliverableRepository deliverableRepository,
+            TaskRepository taskRepository,
             EmployeeProfileRepository employeeProfileRepository,
-            UserRepository userRepository,
-            HierarchyNodeService hierarchyNodeService
+            HierarchyNodeService hierarchyNodeService,
+            HierarchyAccessService accessService
     ) {
         this.projectRepository = projectRepository;
         this.clientRepository = clientRepository;
+        this.deliverableRepository = deliverableRepository;
+        this.taskRepository = taskRepository;
         this.employeeProfileRepository = employeeProfileRepository;
-        this.userRepository = userRepository;
         this.hierarchyNodeService = hierarchyNodeService;
+        this.accessService = accessService;
     }
 
     @Transactional
@@ -57,39 +54,36 @@ public class ProjectService {
             ProjectCreateRequest request,
             Authentication authentication
     ) {
-
         HierarchyNode parent = hierarchyNodeService.getNode(request.parentNodeId());
 
-        // Fails here if a project is not allowed under this kind of parent.
         if (!NodeType.PROJECT.canBeChildOf(parent.getNodeType())) {
             throw new IllegalArgumentException(
                     "A PROJECT cannot be created under a " + parent.getNodeType()
             );
         }
 
-        Client client = findClientById(parent.getClientId());
-
-        if (!client.isActive()) {
-            throw new IllegalArgumentException(
-                    "Cannot add projects to an inactive client"
-            );
-        }
-
-        assertCanManageClient(client, authentication);
-
+        Client client = accessService.findClientById(parent.getClientId());
+        accessService.assertClientActive(client);
+        accessService.assertCanManageBranch(parent, authentication);
         validateDates(request.startDate(), request.endDate());
 
         String name = request.name().trim();
 
-        if (projectRepository.existsByNode_Parent_IdAndNameIgnoreCase(
-                parent.getId(), name)) {
+        if (projectRepository.existsByNode_Parent_IdAndNameIgnoreCase(parent.getId(), name)) {
             throw new ResourceAlreadyExistsException(
                     "A project named '" + name + "' already exists here"
             );
         }
 
-        EmployeeProfile manager = resolveProjectManager(request.managerId());
-        User createdBy = getAuthenticatedUser(authentication);
+        Set<RoleName> callerRoles = accessService.getUserRoles(authentication);
+        boolean isTeamLeadOnly = callerRoles.contains(RoleName.ROLE_TEAM_LEAD)
+                && !callerRoles.contains(RoleName.ROLE_ADMIN)
+                && !callerRoles.contains(RoleName.ROLE_MANAGER);
+
+        EmployeeProfile manager = isTeamLeadOnly
+                ? accessService.getCurrentProfile(authentication)
+                : resolveProjectManager(request.managerId());
+        User createdBy = accessService.getAuthenticatedUser(authentication);
 
         HierarchyNode node = hierarchyNodeService.createChildNode(
                 NodeType.PROJECT, parent.getId()
@@ -98,13 +92,13 @@ public class ProjectService {
         Project project = new Project();
         project.setNode(node);
         project.setName(name);
-        project.setDescription(trimOrNull(request.description()));
+        project.setDescription(accessService.trimOrNull(request.description()));
         project.setStartDate(request.startDate());
         project.setEndDate(request.endDate());
         project.setManager(manager);
         project.setCreatedBy(createdBy);
 
-        return mapToResponse(projectRepository.save(project));
+        return mapToResponse(projectRepository.save(project), client.getClientName());
     }
 
     @Transactional(readOnly = true)
@@ -112,19 +106,34 @@ public class ProjectService {
             Long clientId,
             Authentication authentication
     ) {
-
-        List<Project> projects;
-
-        if (getUserRoles(authentication).contains(RoleName.ROLE_ADMIN)) {
-            projects = projectRepository.findAllForAdmin(clientId);
-        } else {
-            projects = projectRepository.findVisibleTo(
-                    getCurrentProfile(authentication).getId(),
-                    clientId
-            );
+        List<Project> all = projectRepository.findAllForAdmin(clientId);
+        if (all.isEmpty()) {
+            return List.of();
         }
 
-        return projects.stream().map(this::mapToResponse).toList();
+        List<Project> visible;
+        if (accessService.isAdmin(authentication)) {
+            visible = all;
+        } else {
+            visible = filterVisibleProjects(all, clientId, authentication);
+        }
+
+        if (visible.isEmpty()) {
+            return List.of();
+        }
+
+        Set<Long> clientIds = visible.stream()
+                .map(p -> p.getNode().getClientId())
+                .collect(Collectors.toSet());
+        Map<Long, String> clientNamesById = clientRepository.findAllById(clientIds).stream()
+                .collect(Collectors.toMap(Client::getId, Client::getClientName));
+
+        return visible.stream()
+                .map(p -> mapToResponse(
+                        p,
+                        clientNamesById.getOrDefault(p.getNode().getClientId(), "")
+                ))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -132,12 +141,19 @@ public class ProjectService {
             Long projectId,
             Authentication authentication
     ) {
-
         Project project = findProjectById(projectId);
 
-        assertCanView(project, authentication);
+        if (!accessService.isAdmin(authentication)) {
+            List<Project> check = filterVisibleProjects(List.of(project), null, authentication);
+            if (check.isEmpty()) {
+                throw new AccessDeniedException(
+                        "You do not have permission to view this project"
+                );
+            }
+        }
 
-        return mapToResponse(project);
+        Client client = accessService.findClientById(project.getNode().getClientId());
+        return mapToResponse(project, client.getClientName());
     }
 
     @Transactional
@@ -146,14 +162,8 @@ public class ProjectService {
             ProjectUpdateRequest request,
             Authentication authentication
     ) {
-
         Project project = findProjectById(projectId);
-
-        assertCanManageClient(
-                findClientById(project.getNode().getClientId()),
-                authentication
-        );
-
+        assertCanEditProject(project, authentication);
         validateDates(request.startDate(), request.endDate());
 
         String name = request.name().trim();
@@ -166,32 +176,24 @@ public class ProjectService {
         }
 
         project.setName(name);
-        project.setDescription(trimOrNull(request.description()));
+        project.setDescription(accessService.trimOrNull(request.description()));
         project.setStartDate(request.startDate());
         project.setEndDate(request.endDate());
 
-        return mapToResponse(projectRepository.save(project));
+        Client client = accessService.findClientById(project.getNode().getClientId());
+        return mapToResponse(projectRepository.save(project), client.getClientName());
     }
 
-    // Assign or reassign the Manager / Team Lead who runs the project.
-    // Allowed for Admin, or the Manager assigned to the project's client.
     @Transactional
     public ProjectResponse reassignProjectManager(
             Long projectId,
             ProjectManagerAssignmentRequest request,
             Authentication authentication
     ) {
-
         Project project = findProjectById(projectId);
+        assertCanEditProject(project, authentication);
 
-        assertCanManageClient(
-                findClientById(project.getNode().getClientId()),
-                authentication
-        );
-
-        EmployeeProfile newManager = resolveProjectManager(
-                request.managerProfileId()
-        );
+        EmployeeProfile newManager = resolveProjectManager(request.managerProfileId());
 
         if (project.getManager().getId().equals(newManager.getId())) {
             throw new IllegalArgumentException(
@@ -201,7 +203,8 @@ public class ProjectService {
 
         project.setManager(newManager);
 
-        return mapToResponse(projectRepository.save(project));
+        Client client = accessService.findClientById(project.getNode().getClientId());
+        return mapToResponse(projectRepository.save(project), client.getClientName());
     }
 
     @Transactional
@@ -210,97 +213,95 @@ public class ProjectService {
             ProjectStatusRequest request,
             Authentication authentication
     ) {
-
         Project project = findProjectById(projectId);
-
-        assertCanManageClient(
-                findClientById(project.getNode().getClientId()),
-                authentication
-        );
+        if (!isCreator(project, authentication)) {
+            accessService.assertCanManageBranch(project.getNode(), authentication);
+        }
 
         project.setStatus(request.status());
 
-        return mapToResponse(projectRepository.save(project));
+        Client client = accessService.findClientById(project.getNode().getClientId());
+        return mapToResponse(projectRepository.save(project), client.getClientName());
     }
 
     // HELPER METHODS
 
-    private Project findProjectById(Long projectId) {
-
-        return projectRepository.findById(projectId)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "Project not found with ID: " + projectId
-                        )
-                );
+    private boolean isCreator(Project project, Authentication authentication) {
+        Long currentUserId = accessService.getPrincipal(authentication).getId();
+        return project.getCreatedBy().getId().equals(currentUserId);
     }
 
-    private Client findClientById(Long clientId) {
-
-        return clientRepository.findById(clientId)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "Client not found with ID: " + clientId
-                        )
-                );
+    private void assertCanEditProject(Project project, Authentication authentication) {
+        if (accessService.isAdmin(authentication) || isCreator(project, authentication)) {
+            return;
+        }
+        accessService.assertCanManageBranch(project.getNode().getParent(), authentication);
     }
 
-    // Admin, or the Manager assigned to the project's client.
-    private void assertCanManageClient(
-            Client client,
+    private List<Project> filterVisibleProjects(
+            List<Project> candidates,
+            Long clientId,
             Authentication authentication
     ) {
+        Long profileId = accessService.getCurrentProfile(authentication).getId();
+        Long currentUserId = accessService.getPrincipal(authentication).getId();
+        Set<RoleName> roles = accessService.getUserRoles(authentication);
+        boolean isManagerOrLead = roles.contains(RoleName.ROLE_MANAGER)
+                || roles.contains(RoleName.ROLE_TEAM_LEAD);
 
-        Set<RoleName> roles = getUserRoles(authentication);
+        Set<Long> ancestorMatchedProjectIds = new HashSet<>();
 
-        if (roles.contains(RoleName.ROLE_ADMIN)) {
-            return;
-        }
+        List<Task> tasks = isManagerOrLead
+                ? taskRepository.findAllFiltered(null, clientId, null, null)
+                : taskRepository.findByAssignedTo_Id(profileId);
 
-        if (!roles.contains(RoleName.ROLE_MANAGER)) {
-            throw new AccessDeniedException(
-                    "You do not have permission to manage projects"
-            );
-        }
-
-        if (!client.getManager().getId()
-                .equals(getCurrentProfile(authentication).getId())) {
-            throw new AccessDeniedException(
-                    "You can only manage projects of clients assigned to you"
-            );
-        }
-    }
-
-    // Admin, the client's Manager, or the project's own manager.
-    private void assertCanView(Project project, Authentication authentication) {
-
-        if (getUserRoles(authentication).contains(RoleName.ROLE_ADMIN)) {
-            return;
-        }
-
-        Long profileId = getCurrentProfile(authentication).getId();
-
-        boolean isProjectManager = project.getManager().getId().equals(profileId);
-
-        boolean isClientManager = findClientById(project.getNode().getClientId())
-                .getManager().getId().equals(profileId);
-
-        if (!isProjectManager && !isClientManager) {
-            throw new AccessDeniedException(
-                    "You do not have permission to view this project"
-            );
-        }
-    }
-
-    // Assumption: a project can be run by a Manager or a Team Lead.
-    private EmployeeProfile resolveProjectManager(Long profileId) {
-
-        EmployeeProfile profile = employeeProfileRepository.findById(profileId)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "Employee not found with ID: " + profileId
-                        )
+        for (Task task : tasks) {
+            boolean matchesClient = clientId == null
+                    || Objects.equals(task.getNode().getClientId(), clientId);
+            if (!matchesClient) {
+                continue;
+            }
+            boolean taskVisible = task.getAssignedTo().getId().equals(profileId)
+                    || (isManagerOrLead && (task.getCreatedBy().getId().equals(currentUserId)
+                    || accessService.isSubordinate(task.getAssignedTo(), profileId)));
+            if (taskVisible) {
+                ancestorMatchedProjectIds.addAll(
+                        accessService.collectAncestorIdsIncludingSelf(task.getNode())
                 );
+            }
+        }
+
+        if (isManagerOrLead) {
+            for (Deliverable d : deliverableRepository.findAllForAdmin(null, clientId)) {
+                if (d.getManager().getId().equals(profileId)
+                        || d.getCreatedBy().getId().equals(currentUserId)) {
+                    ancestorMatchedProjectIds.addAll(
+                            accessService.collectAncestorIdsIncludingSelf(d.getNode())
+                    );
+                }
+            }
+        }
+
+        return candidates.stream()
+                .filter(p -> ancestorMatchedProjectIds.contains(p.getId())
+                        || p.getCreatedBy().getId().equals(currentUserId)
+                        || (isManagerOrLead && (p.getManager().getId().equals(profileId)
+                        || accessService.canManageBranch(p.getNode().getParent(), profileId))))
+                .toList();
+    }
+
+    private Project findProjectById(Long projectId) {
+        return projectRepository.findById(projectId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Project not found with ID: " + projectId
+                ));
+    }
+
+    private EmployeeProfile resolveProjectManager(Long profileId) {
+        EmployeeProfile profile = employeeProfileRepository.findById(profileId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Employee not found with ID: " + profileId
+                ));
 
         if (!profile.getUser().isEnabled()) {
             throw new IllegalArgumentException(
@@ -324,7 +325,6 @@ public class ProjectService {
     }
 
     private void validateDates(LocalDate start, LocalDate end) {
-
         if (start != null && end != null && end.isBefore(start)) {
             throw new IllegalArgumentException(
                     "End date cannot be before start date"
@@ -332,73 +332,17 @@ public class ProjectService {
         }
     }
 
-    private EmployeeProfile getCurrentProfile(Authentication authentication) {
-
-        return employeeProfileRepository
-                .findByUser_Id(getPrincipal(authentication).getId())
-                .orElseThrow(() ->
-                        new AccessDeniedException("Employee profile not found")
-                );
-    }
-
-    private User getAuthenticatedUser(Authentication authentication) {
-
-        return userRepository.findById(getPrincipal(authentication).getId())
-                .orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "Authenticated user not found"
-                        )
-                );
-    }
-
-    private UserPrincipal getPrincipal(Authentication authentication) {
-
-        if (authentication == null
-                || !(authentication.getPrincipal() instanceof UserPrincipal principal)) {
-            throw new AccessDeniedException(
-                    "Authenticated user information is unavailable"
-            );
-        }
-
-        return principal;
-    }
-
-    private Set<RoleName> getUserRoles(Authentication authentication) {
-
-        return getPrincipal(authentication)
-                .getAuthorities()
-                .stream()
-                .map(authority -> RoleName.valueOf(authority.getAuthority()))
-                .collect(Collectors.toSet());
-    }
-
-    private String trimOrNull(String value) {
-
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-
-        return value.trim();
-    }
-
-    private ProjectResponse mapToResponse(Project project) {
-
+    private ProjectResponse mapToResponse(Project project, String clientName) {
         HierarchyNode node = project.getNode();
         HierarchyNode parent = node.getParent();
         EmployeeProfile manager = project.getManager();
         User createdBy = project.getCreatedBy();
 
-        Long clientId = node.getClientId();
-
-        String clientName = clientRepository.findById(clientId)
-                .map(Client::getClientName)
-                .orElse("");
-
         return new ProjectResponse(
                 project.getId(),
                 parent.getId(),
                 parent.getNodeType(),
-                clientId,
+                node.getClientId(),
                 clientName,
                 project.getName(),
                 project.getDescription(),

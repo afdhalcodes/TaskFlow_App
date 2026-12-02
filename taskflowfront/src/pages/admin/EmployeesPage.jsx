@@ -3,6 +3,7 @@ import AdminLayout from '../../components/AdminLayout';
 import { useAuth } from '../../context/AuthContext';
 import { departmentService } from '../../services/departmentService';
 import { employeeService } from '../../services/employeeService';
+import { formatOptionWithRole } from '../../utils/hierarchyHelpers';
 import './EmployeesPage.css';
 
 const ASSIGNABLE_ROLES = [
@@ -32,7 +33,7 @@ const INITIAL_FORM = {
   phone: '',
   designation: '',
   joiningDate: getTodayDate(),
-  roleNames: ['ROLE_EMPLOYEE'],
+  roleName: 'ROLE_EMPLOYEE',
   departmentIds: [],
   reportsToId: '',
 };
@@ -155,6 +156,7 @@ export default function EmployeesPage() {
   };
 
   const openEditModal = (emp) => {
+    const primaryRole = emp.roles?.[0] || 'ROLE_EMPLOYEE';
     setForm({
       username: emp.username,
       email: emp.email,
@@ -163,7 +165,7 @@ export default function EmployeesPage() {
       phone: emp.phone || '',
       designation: emp.designation,
       joiningDate: emp.joiningDate,
-      roleNames: [...(emp.roles || [])],
+      roleName: primaryRole,
       departmentIds: [...(emp.departmentIds || [])],
       reportsToId: emp.reportsToId != null ? String(emp.reportsToId) : '',
     });
@@ -177,16 +179,6 @@ export default function EmployeesPage() {
     setFormModal({ open: false, mode: 'create', employee: null });
   };
 
-  const toggleRole = (roleValue) => {
-    setForm((prev) => {
-      const exists = prev.roleNames.includes(roleValue);
-      const next = exists
-        ? prev.roleNames.filter((r) => r !== roleValue)
-        : [...prev.roleNames, roleValue];
-      return { ...prev, roleNames: next };
-    });
-  };
-
   const toggleDepartment = (deptId) => {
     setForm((prev) => {
       const exists = prev.departmentIds.includes(deptId);
@@ -196,6 +188,9 @@ export default function EmployeesPage() {
       return { ...prev, departmentIds: next };
     });
   };
+
+  const editingTargetHasAdmin = Boolean(formModal.employee?.roles?.includes('ROLE_ADMIN'));
+  const editingSelf = Boolean(formModal.employee && formModal.employee.userId === currentUser?.id);
 
   const validateForm = () => {
     const errs = {};
@@ -218,8 +213,10 @@ export default function EmployeesPage() {
     }
     if (!designation) errs.designation = 'Designation is required';
     if (!form.joiningDate) errs.joiningDate = 'Joining date is required';
-    if (form.roleNames.length === 0) errs.roleNames = 'Select at least one role';
-    if (form.departmentIds.length === 0) errs.departmentIds = 'Select at least one department';
+    if (!form.roleName) errs.roleNames = 'Select a role';
+    if (form.roleName !== 'ROLE_ADMIN' && form.departmentIds.length === 0) {
+      errs.departmentIds = 'Select at least one department';
+    }
 
     return errs;
   };
@@ -245,7 +242,7 @@ export default function EmployeesPage() {
         phone: form.phone.trim() ? form.phone.trim() : null,
         designation: form.designation.trim(),
         joiningDate: form.joiningDate,
-        roleNames: form.roleNames,
+        roleNames: [form.roleName],
         departmentIds: form.departmentIds,
         reportsToId: form.reportsToId ? Number(form.reportsToId) : null,
       };
@@ -304,14 +301,11 @@ export default function EmployeesPage() {
     }
   };
 
-  const editingTargetHasAdmin = Boolean(formModal.employee?.roles?.includes('ROLE_ADMIN'));
-  const editingSelf = Boolean(formModal.employee && formModal.employee.userId === currentUser?.id);
-
   return (
     <AdminLayout
       portal="admin"
       title="Employees"
-      subtitle="Provision accounts, edit profiles & roles, manage reporting lines, and control account status"
+      subtitle="Provision accounts, edit profiles & single role assignment, manage reporting lines, and control account status"
       actions={
         <button type="button" className="btn-primary" onClick={openCreateModal}>
           + New Employee
@@ -424,7 +418,7 @@ export default function EmployeesPage() {
                 <tr>
                   <th>Employee</th>
                   <th>Designation</th>
-                  <th>Roles</th>
+                  <th>Role</th>
                   <th>Departments</th>
                   <th>Reports To</th>
                   <th>Status</th>
@@ -664,7 +658,7 @@ export default function EmployeesPage() {
                     <option value="">— No Reporting Manager —</option>
                     {selectableReportsTo.map((emp) => (
                       <option key={emp.employeeId} value={emp.employeeId}>
-                        {emp.fullName} ({emp.employeeCode}) — {emp.designation}
+                        {formatOptionWithRole(emp, { includeCode: true })}
                       </option>
                     ))}
                   </select>
@@ -676,15 +670,18 @@ export default function EmployeesPage() {
 
               <div className="form-group">
                 <label>
-                  Roles * {!editingTargetHasAdmin && '(Admin role cannot be assigned here)'}
+                  Role * (Single role per user
+                  {!editingTargetHasAdmin ? ' — Admin cannot be assigned here' : ''})
                 </label>
                 <div className="checkbox-grid">
                   {editingTargetHasAdmin && (
                     <label className="checkbox-pill">
                       <input
-                        type="checkbox"
-                        checked={form.roleNames.includes('ROLE_ADMIN')}
-                        onChange={() => toggleRole('ROLE_ADMIN')}
+                        type="radio"
+                        name="employeeRole"
+                        value="ROLE_ADMIN"
+                        checked={form.roleName === 'ROLE_ADMIN'}
+                        onChange={(e) => setForm({ ...form, roleName: e.target.value })}
                         disabled={saving || editingSelf}
                       />
                       <span>Admin</span>
@@ -693,10 +690,12 @@ export default function EmployeesPage() {
                   {ASSIGNABLE_ROLES.map((role) => (
                     <label key={role.value} className="checkbox-pill">
                       <input
-                        type="checkbox"
-                        checked={form.roleNames.includes(role.value)}
-                        onChange={() => toggleRole(role.value)}
-                        disabled={saving}
+                        type="radio"
+                        name="employeeRole"
+                        value={role.value}
+                        checked={form.roleName === role.value}
+                        onChange={(e) => setForm({ ...form, roleName: e.target.value })}
+                        disabled={saving || (editingTargetHasAdmin && editingSelf)}
                       />
                       <span>{role.label}</span>
                     </label>
@@ -708,10 +707,12 @@ export default function EmployeesPage() {
               </div>
 
               <div className="form-group">
-                <label>Departments *</label>
+                <label>Departments {form.roleName === 'ROLE_ADMIN' ? '(Optional)' : '*'}</label>
                 {selectableDepartments.length === 0 ? (
                   <span className="field-error">
-                    No active departments found. Activate or create a department first.
+                    No active departments found.
+                    {form.roleName !== 'ROLE_ADMIN' &&
+                      ' Activate or create a department first.'}
                   </span>
                 ) : (
                   <div className="checkbox-grid">
@@ -749,7 +750,10 @@ export default function EmployeesPage() {
                 <button
                   type="submit"
                   className="btn-primary"
-                  disabled={saving || selectableDepartments.length === 0}
+                  disabled={
+                    saving ||
+                    (form.roleName !== 'ROLE_ADMIN' && selectableDepartments.length === 0)
+                  }
                 >
                   {saving
                     ? 'Saving...'
@@ -812,7 +816,7 @@ export default function EmployeesPage() {
                   <div>{detailModal.employee.reportsToName || '—'}</div>
                 </div>
                 <div>
-                  <span className="detail-label">Roles</span>
+                  <span className="detail-label">Role</span>
                   <div className="chip-row">
                     {(detailModal.employee.roles || []).map((role) => (
                       <span key={role} className={`role-chip ${role.toLowerCase()}`}>

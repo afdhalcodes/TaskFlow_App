@@ -48,8 +48,22 @@ public class HierarchyResourceService {
         HierarchyNode node = hierarchyNodeService.getNode(nodeId);
         Client client = accessService.findClientById(node.getClientId());
         accessService.assertClientActive(client);
-        accessService.assertCanManageBranch(node, authentication);
-        validateWindow(request.releaseAt(), request.expiryAt());
+        assertCanManageResourceNode(node, authentication);
+
+        LocalDateTime releaseAt = request.releaseAt();
+        LocalDateTime expiryAt = request.expiryAt();
+        if (node.getNodeType() == NodeType.TASK) {
+            Task task = taskRepository.findById(node.getId()).orElse(null);
+            if (task != null) {
+                if (releaseAt == null) {
+                    releaseAt = task.getStartAt();
+                }
+                if (expiryAt == null) {
+                    expiryAt = task.getDueAt();
+                }
+            }
+        }
+        validateWindow(releaseAt, expiryAt);
 
         EmployeeProfile uploader = accessService.getCurrentProfile(authentication);
 
@@ -60,11 +74,11 @@ public class HierarchyResourceService {
         resource.setResourceType(request.resourceType());
         resource.setResourceCategory(request.resourceCategory());
         resource.setDescription(accessService.trimOrNull(request.description()));
-        resource.setReleaseAt(request.releaseAt());
-        resource.setExpiryAt(request.expiryAt());
+        resource.setReleaseAt(releaseAt);
+        resource.setExpiryAt(expiryAt);
         resource.setUploadedBy(uploader);
 
-        return mapToResponse(resourceRepository.save(resource), true, LocalDateTime.now());
+        return mapToResponse(resourceRepository.save(resource), true, true, LocalDateTime.now());
     }
 
     @Transactional(readOnly = true)
@@ -75,16 +89,21 @@ public class HierarchyResourceService {
         HierarchyNode node = hierarchyNodeService.getNode(nodeId);
         LocalDateTime now = LocalDateTime.now();
 
-        if (accessService.canManageBranch(node, authentication)) {
+        if (canManageResourceNode(node, authentication)) {
             return resourceRepository.findAllByNodeId(nodeId).stream()
-                    .map(r -> mapToResponse(r, true, now))
+                    .map(r -> mapToResponse(r, true, r.isWithinAccessWindow(now), now))
                     .toList();
         }
 
         EmployeeProfile currentEmployee = accessService.getCurrentProfile(authentication);
+        boolean taskUnlocked = isTaskNodeUnlocked(node, now);
+
         return resourceRepository.findAllByNodeId(nodeId).stream()
-                .filter(r -> resolveEmployeePermission(r, currentEmployee).isPresent())
-                .map(r -> mapToResponse(r, r.isWithinAccessWindow(now), now))
+                .filter(r -> resolveEmployeePermission(r, currentEmployee, now).isPresent())
+                .map(r -> {
+                    boolean accessible = taskUnlocked && r.isWithinAccessWindow(now);
+                    return mapToResponse(r, accessible, accessible, now);
+                })
                 .toList();
     }
 
@@ -97,7 +116,7 @@ public class HierarchyResourceService {
         HierarchyResource resource = findResourceById(resourceId);
         LocalDateTime now = LocalDateTime.now();
 
-        if (accessService.canManageBranch(resource.getNode(), authentication)) {
+        if (canManageResourceNode(resource.getNode(), authentication)) {
             return new ResourceAccessLinkResponse(
                     resource.getId(),
                     resource.getResourceName(),
@@ -110,7 +129,7 @@ public class HierarchyResourceService {
         }
 
         EmployeeProfile currentEmployee = accessService.getCurrentProfile(authentication);
-        ResourcePermission granted = resolveEmployeePermission(resource, currentEmployee)
+        ResourcePermission granted = resolveEmployeePermission(resource, currentEmployee, now)
                 .orElseThrow(() -> new AccessDeniedException(
                         "You do not have permission to access this resource"
                 ));
@@ -121,6 +140,11 @@ public class HierarchyResourceService {
             );
         }
 
+        if (!isTaskNodeUnlocked(resource.getNode(), now)) {
+            throw new AccessDeniedException(
+                    "This resource is locked until the task unlock time"
+            );
+        }
         if (!resource.isReleased(now)) {
             throw new AccessDeniedException(
                     "This resource is not available until its scheduled release time"
@@ -151,23 +175,38 @@ public class HierarchyResourceService {
     ) {
         HierarchyResource resource = findResourceById(resourceId);
         assertCanEditResource(resource, authentication);
-        validateWindow(request.releaseAt(), request.expiryAt());
+
+        LocalDateTime releaseAt = request.releaseAt();
+        LocalDateTime expiryAt = request.expiryAt();
+        if (resource.getNode().getNodeType() == NodeType.TASK) {
+            Task task = taskRepository.findById(resource.getNode().getId()).orElse(null);
+            if (task != null) {
+                if (releaseAt == null) {
+                    releaseAt = task.getStartAt();
+                }
+                if (expiryAt == null) {
+                    expiryAt = task.getDueAt();
+                }
+            }
+        }
+        validateWindow(releaseAt, expiryAt);
 
         resource.setResourceName(request.resourceName().trim());
         resource.setResourceUrl(request.resourceUrl().trim());
         resource.setResourceType(request.resourceType());
         resource.setResourceCategory(request.resourceCategory());
         resource.setDescription(accessService.trimOrNull(request.description()));
-        resource.setReleaseAt(request.releaseAt());
-        resource.setExpiryAt(request.expiryAt());
+        resource.setReleaseAt(releaseAt);
+        resource.setExpiryAt(expiryAt);
 
-        return mapToResponse(resourceRepository.save(resource), true, LocalDateTime.now());
+        LocalDateTime now = LocalDateTime.now();
+        return mapToResponse(resourceRepository.save(resource), true, resource.isWithinAccessWindow(now), now);
     }
 
     @Transactional
     public void deleteResource(Long resourceId, Authentication authentication) {
         HierarchyResource resource = findResourceById(resourceId);
-        accessService.assertCanManageBranch(resource.getNode(), authentication);
+        assertCanManageResourceNode(resource.getNode(), authentication);
         resourceRepository.delete(resource);
     }
 
@@ -178,7 +217,7 @@ public class HierarchyResourceService {
             Authentication authentication
     ) {
         HierarchyResource resource = findResourceById(resourceId);
-        accessService.assertCanManageBranch(resource.getNode(), authentication);
+        assertCanManageResourceNode(resource.getNode(), authentication);
 
         EmployeeProfile targetEmployee = accessService.resolveActiveEmployee(request.employeeId());
         EmployeeProfile granter = accessService.getCurrentProfile(authentication);
@@ -202,7 +241,7 @@ public class HierarchyResourceService {
             Authentication authentication
     ) {
         HierarchyResource resource = findResourceById(resourceId);
-        accessService.assertCanManageBranch(resource.getNode(), authentication);
+        assertCanManageResourceNode(resource.getNode(), authentication);
 
         return accessRepository.findAllByResourceId(resourceId).stream()
                 .map(this::mapAccessToResponse)
@@ -216,7 +255,7 @@ public class HierarchyResourceService {
             Authentication authentication
     ) {
         HierarchyResource resource = findResourceById(resourceId);
-        accessService.assertCanManageBranch(resource.getNode(), authentication);
+        assertCanManageResourceNode(resource.getNode(), authentication);
 
         ResourceAccess access = accessRepository
                 .findByResource_IdAndEmployee_Id(resourceId, employeeId)
@@ -228,15 +267,38 @@ public class HierarchyResourceService {
         accessRepository.delete(access);
     }
 
+    private boolean canManageResourceNode(HierarchyNode node, Authentication authentication) {
+        if (accessService.canManageBranch(node, authentication)) {
+            return true;
+        }
+        if (node.getNodeType() == NodeType.TASK && !accessService.isAdmin(authentication)) {
+            Long currentUserId = accessService.getPrincipal(authentication).getId();
+            Long profileId = accessService.getCurrentProfile(authentication).getId();
+            return taskRepository.findById(node.getId())
+                    .map(t -> t.getCreatedBy().getId().equals(currentUserId)
+                            || accessService.isSubordinate(t.getAssignedTo(), profileId))
+                    .orElse(false);
+        }
+        return false;
+    }
+
+    private void assertCanManageResourceNode(HierarchyNode node, Authentication authentication) {
+        if (!canManageResourceNode(node, authentication)) {
+            throw new AccessDeniedException(
+                    "You do not have permission to manage resources for this node"
+            );
+        }
+    }
+
     private void assertCanEditResource(HierarchyResource resource, Authentication authentication) {
-        if (accessService.canManageBranch(resource.getNode(), authentication)) {
+        if (canManageResourceNode(resource.getNode(), authentication)) {
             return;
         }
         EmployeeProfile currentEmployee = accessService.getCurrentProfile(authentication);
         if (resource.getUploadedBy().getId().equals(currentEmployee.getId())) {
             return;
         }
-        ResourcePermission granted = resolveEmployeePermission(resource, currentEmployee)
+        ResourcePermission granted = resolveEmployeePermission(resource, currentEmployee, LocalDateTime.now())
                 .orElseThrow(() -> new AccessDeniedException(
                         "You do not have permission to edit this resource"
                 ));
@@ -245,13 +307,23 @@ public class HierarchyResourceService {
         }
     }
 
+    private boolean isTaskNodeUnlocked(HierarchyNode node, LocalDateTime now) {
+        if (node.getNodeType() != NodeType.TASK) {
+            return true;
+        }
+        return taskRepository.findById(node.getId())
+                .map(t -> t.getStartAt() == null || !now.isBefore(t.getStartAt()))
+                .orElse(true);
+    }
+
     /**
      * Explicit ResourceAccess (including revoked=true) takes precedence;
-     * otherwise employees assigned to a non-cancelled Task under this node inherit DOWNLOAD access.
+     * otherwise employees assigned to an unlocked, non-cancelled Task under this node inherit DOWNLOAD access.
      */
     private Optional<ResourcePermission> resolveEmployeePermission(
             HierarchyResource resource,
-            EmployeeProfile employee
+            EmployeeProfile employee,
+            LocalDateTime now
     ) {
         Optional<ResourceAccess> explicit = accessRepository
                 .findByResource_IdAndEmployee_Id(resource.getId(), employee.getId());
@@ -265,14 +337,15 @@ public class HierarchyResourceService {
         }
 
         Long resourceNodeId = resource.getNode().getId();
-        boolean inheritedFromTask = taskRepository.findByAssignedTo_Id(employee.getId()).stream()
+        boolean inheritedFromUnlockedTask = taskRepository.findByAssignedTo_Id(employee.getId()).stream()
                 .filter(task -> task.getStatus() != TaskStatus.CANCELLED)
+                .filter(task -> task.getStartAt() == null || !now.isBefore(task.getStartAt()))
                 .anyMatch(task -> {
                     Set<Long> ancestors = accessService.collectAncestorIdsIncludingSelf(task.getNode());
                     return ancestors.contains(resourceNodeId);
                 });
 
-        if (inheritedFromTask) {
+        if (inheritedFromUnlockedTask) {
             return Optional.of(ResourcePermission.DOWNLOAD);
         }
         return Optional.empty();
@@ -294,6 +367,7 @@ public class HierarchyResourceService {
     private HierarchyResourceResponse mapToResponse(
             HierarchyResource r,
             boolean includeUrl,
+            boolean accessibleNow,
             LocalDateTime now
     ) {
         return new HierarchyResourceResponse(
@@ -307,7 +381,7 @@ public class HierarchyResourceService {
                 r.getDescription(),
                 r.getReleaseAt(),
                 r.getExpiryAt(),
-                r.isWithinAccessWindow(now),
+                accessibleNow,
                 r.getUploadedBy().getId(),
                 r.getUploadedBy().getFullName(),
                 r.getUploadedAt()

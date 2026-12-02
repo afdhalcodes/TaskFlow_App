@@ -32,9 +32,8 @@ public class DeliverableController {
                 .body(deliverableService.createDeliverable(request, authentication));
     }
 
-    // Optional filters: /api/deliverables?parentNodeId=3 or /api/deliverables?clientId=1
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD', 'EMPLOYEE')")
     public ResponseEntity<List<DeliverableResponse>> getDeliverables(
             @RequestParam(required = false) Long parentNodeId,
             @RequestParam(required = false) Long clientId,
@@ -46,7 +45,7 @@ public class DeliverableController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD', 'EMPLOYEE')")
     public ResponseEntity<DeliverableResponse> getDeliverableById(
             @PathVariable Long id,
             Authentication authentication

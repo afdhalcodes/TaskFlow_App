@@ -64,6 +64,12 @@ public class EmployeeController {
         return ResponseEntity.ok(employeeService.getMyProfile(authentication));
     }
 
+    @GetMapping("/assignable-leads")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD')")
+    public ResponseEntity<List<EmployeeResponse>> getAssignableLeads() {
+        return ResponseEntity.ok(employeeService.getAssignableLeads());
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<EmployeeResponse> getEmployeeById(
             @PathVariable Long id,

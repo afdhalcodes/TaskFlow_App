@@ -7,16 +7,13 @@ import com.project.taskflowback.model.*;
 import com.project.taskflowback.model.security.RoleName;
 import com.project.taskflowback.model.security.User;
 import com.project.taskflowback.repository.*;
-import com.project.taskflowback.service.security.UserPrincipal;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -24,28 +21,25 @@ public class DeliverableService {
 
     private final DeliverableRepository deliverableRepository;
     private final ClientRepository clientRepository;
-    private final CampaignRepository campaignRepository;
-    private final ProjectRepository projectRepository;
+    private final TaskRepository taskRepository;
     private final EmployeeProfileRepository employeeProfileRepository;
-    private final UserRepository userRepository;
     private final HierarchyNodeService hierarchyNodeService;
+    private final HierarchyAccessService accessService;
 
     public DeliverableService(
             DeliverableRepository deliverableRepository,
             ClientRepository clientRepository,
-            CampaignRepository campaignRepository,
-            ProjectRepository projectRepository,
+            TaskRepository taskRepository,
             EmployeeProfileRepository employeeProfileRepository,
-            UserRepository userRepository,
-            HierarchyNodeService hierarchyNodeService
+            HierarchyNodeService hierarchyNodeService,
+            HierarchyAccessService accessService
     ) {
         this.deliverableRepository = deliverableRepository;
         this.clientRepository = clientRepository;
-        this.campaignRepository = campaignRepository;
-        this.projectRepository = projectRepository;
+        this.taskRepository = taskRepository;
         this.employeeProfileRepository = employeeProfileRepository;
-        this.userRepository = userRepository;
         this.hierarchyNodeService = hierarchyNodeService;
+        this.accessService = accessService;
     }
 
     @Transactional
@@ -61,15 +55,9 @@ public class DeliverableService {
             );
         }
 
-        Client client = findClientById(parent.getClientId());
-
-        if (!client.isActive()) {
-            throw new IllegalArgumentException(
-                    "Cannot add deliverables to an inactive client"
-            );
-        }
-
-        assertCanManageParentBranch(parent, client, authentication);
+        Client client = accessService.findClientById(parent.getClientId());
+        accessService.assertClientActive(client);
+        accessService.assertCanManageBranch(parent, authentication);
         validateDates(request.startDate(), request.dueDate());
 
         String name = request.name().trim();
@@ -80,8 +68,15 @@ public class DeliverableService {
             );
         }
 
-        EmployeeProfile manager = resolveDeliverableManager(request.managerId());
-        User createdBy = getAuthenticatedUser(authentication);
+        Set<RoleName> callerRoles = accessService.getUserRoles(authentication);
+        boolean isTeamLeadOnly = callerRoles.contains(RoleName.ROLE_TEAM_LEAD)
+                && !callerRoles.contains(RoleName.ROLE_ADMIN)
+                && !callerRoles.contains(RoleName.ROLE_MANAGER);
+
+        EmployeeProfile manager = isTeamLeadOnly
+                ? accessService.getCurrentProfile(authentication)
+                : resolveDeliverableManager(request.managerId());
+        User createdBy = accessService.getAuthenticatedUser(authentication);
 
         HierarchyNode node = hierarchyNodeService.createChildNode(
                 NodeType.DELIVERABLE,
@@ -91,7 +86,7 @@ public class DeliverableService {
         Deliverable deliverable = new Deliverable();
         deliverable.setNode(node);
         deliverable.setName(name);
-        deliverable.setDescription(trimOrNull(request.description()));
+        deliverable.setDescription(accessService.trimOrNull(request.description()));
         deliverable.setStartDate(request.startDate());
         deliverable.setDueDate(request.dueDate());
         deliverable.setManager(manager);
@@ -106,30 +101,30 @@ public class DeliverableService {
             Long clientId,
             Authentication authentication
     ) {
-        List<Deliverable> deliverables;
-
-        if (getUserRoles(authentication).contains(RoleName.ROLE_ADMIN)) {
-            deliverables = deliverableRepository.findAllForAdmin(parentNodeId, clientId);
-        } else {
-            deliverables = deliverableRepository.findVisibleTo(
-                    getCurrentProfile(authentication).getId(),
-                    parentNodeId,
-                    clientId
-            );
-        }
-
-        if (deliverables.isEmpty()) {
+        List<Deliverable> all = deliverableRepository.findAllForAdmin(parentNodeId, clientId);
+        if (all.isEmpty()) {
             return List.of();
         }
 
-        Set<Long> clientIds = deliverables.stream()
+        List<Deliverable> visible;
+        if (accessService.isAdmin(authentication)) {
+            visible = all;
+        } else {
+            visible = filterVisibleDeliverables(all, parentNodeId, clientId, authentication);
+        }
+
+        if (visible.isEmpty()) {
+            return List.of();
+        }
+
+        Set<Long> clientIds = visible.stream()
                 .map(d -> d.getNode().getClientId())
                 .collect(Collectors.toSet());
 
         Map<Long, String> clientNamesById = clientRepository.findAllById(clientIds).stream()
                 .collect(Collectors.toMap(Client::getId, Client::getClientName));
 
-        return deliverables.stream()
+        return visible.stream()
                 .map(d -> mapToResponse(
                         d,
                         clientNamesById.getOrDefault(d.getNode().getClientId(), "")
@@ -143,9 +138,21 @@ public class DeliverableService {
             Authentication authentication
     ) {
         Deliverable deliverable = findDeliverableById(deliverableId);
-        Client client = findClientById(deliverable.getNode().getClientId());
+        Client client = accessService.findClientById(deliverable.getNode().getClientId());
 
-        assertCanView(deliverable, client, authentication);
+        if (!accessService.isAdmin(authentication)) {
+            List<Deliverable> check = filterVisibleDeliverables(
+                    List.of(deliverable),
+                    null,
+                    null,
+                    authentication
+            );
+            if (check.isEmpty()) {
+                throw new AccessDeniedException(
+                        "You do not have permission to access this deliverable"
+                );
+            }
+        }
 
         return mapToResponse(deliverable, client.getClientName());
     }
@@ -157,9 +164,9 @@ public class DeliverableService {
             Authentication authentication
     ) {
         Deliverable deliverable = findDeliverableById(deliverableId);
-        Client client = findClientById(deliverable.getNode().getClientId());
+        Client client = accessService.findClientById(deliverable.getNode().getClientId());
 
-        assertCanManageParentBranch(deliverable.getNode().getParent(), client, authentication);
+        assertCanEditDeliverable(deliverable, authentication);
         validateDates(request.startDate(), request.dueDate());
 
         String name = request.name().trim();
@@ -175,7 +182,7 @@ public class DeliverableService {
         }
 
         deliverable.setName(name);
-        deliverable.setDescription(trimOrNull(request.description()));
+        deliverable.setDescription(accessService.trimOrNull(request.description()));
         deliverable.setStartDate(request.startDate());
         deliverable.setDueDate(request.dueDate());
 
@@ -189,10 +196,11 @@ public class DeliverableService {
             Authentication authentication
     ) {
         Deliverable deliverable = findDeliverableById(deliverableId);
-        Client client = findClientById(deliverable.getNode().getClientId());
+        Client client = accessService.findClientById(deliverable.getNode().getClientId());
 
-        // Allowed for Admin, Client/Campaign/Project Manager, or the Deliverable's own Manager.
-        assertCanView(deliverable, client, authentication);
+        if (!isCreator(deliverable, authentication)) {
+            accessService.assertCanManageBranch(deliverable.getNode(), authentication);
+        }
 
         deliverable.setStatus(request.status());
 
@@ -206,9 +214,9 @@ public class DeliverableService {
             Authentication authentication
     ) {
         Deliverable deliverable = findDeliverableById(deliverableId);
-        Client client = findClientById(deliverable.getNode().getClientId());
+        Client client = accessService.findClientById(deliverable.getNode().getClientId());
 
-        assertCanManageParentBranch(deliverable.getNode().getParent(), client, authentication);
+        assertCanEditDeliverable(deliverable, authentication);
 
         EmployeeProfile newManager = resolveDeliverableManager(request.managerProfileId());
 
@@ -225,85 +233,70 @@ public class DeliverableService {
 
     // HELPER METHODS
 
+    private boolean isCreator(Deliverable deliverable, Authentication authentication) {
+        Long currentUserId = accessService.getPrincipal(authentication).getId();
+        return deliverable.getCreatedBy().getId().equals(currentUserId);
+    }
+
+    private void assertCanEditDeliverable(
+            Deliverable deliverable,
+            Authentication authentication
+    ) {
+        if (accessService.isAdmin(authentication) || isCreator(deliverable, authentication)) {
+            return;
+        }
+        accessService.assertCanManageBranch(deliverable.getNode().getParent(), authentication);
+    }
+
+    private List<Deliverable> filterVisibleDeliverables(
+            List<Deliverable> candidates,
+            Long parentNodeId,
+            Long clientId,
+            Authentication authentication
+    ) {
+        Long profileId = accessService.getCurrentProfile(authentication).getId();
+        Long currentUserId = accessService.getPrincipal(authentication).getId();
+        Set<RoleName> roles = accessService.getUserRoles(authentication);
+        boolean isManagerOrLead = roles.contains(RoleName.ROLE_MANAGER)
+                || roles.contains(RoleName.ROLE_TEAM_LEAD);
+
+        Set<Long> taskMatchedDeliverableIds = new HashSet<>();
+
+        List<Task> tasks = isManagerOrLead
+                ? taskRepository.findAllFiltered(null, clientId, null, null)
+                : taskRepository.findByAssignedTo_Id(profileId);
+
+        for (Task task : tasks) {
+            boolean matchesClient = clientId == null
+                    || Objects.equals(task.getNode().getClientId(), clientId);
+            if (!matchesClient) {
+                continue;
+            }
+            boolean taskVisible = task.getAssignedTo().getId().equals(profileId)
+                    || (isManagerOrLead && (task.getCreatedBy().getId().equals(currentUserId)
+                    || accessService.isSubordinate(task.getAssignedTo(), profileId)));
+            if (taskVisible) {
+                taskMatchedDeliverableIds.addAll(
+                        accessService.collectAncestorIdsIncludingSelf(task.getNode())
+                );
+            }
+        }
+
+        return candidates.stream()
+                .filter(d -> parentNodeId == null
+                        || d.getNode().getParent().getId().equals(parentNodeId))
+                .filter(d -> taskMatchedDeliverableIds.contains(d.getId())
+                        || d.getCreatedBy().getId().equals(currentUserId)
+                        || (isManagerOrLead && (d.getManager().getId().equals(profileId)
+                        || accessService.canManageBranch(d.getNode().getParent(), profileId))))
+                .toList();
+    }
+
     private Deliverable findDeliverableById(Long deliverableId) {
         return deliverableRepository.findById(deliverableId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Deliverable not found with ID: " + deliverableId
                 ));
-    }
-
-    private Client findClientById(Long clientId) {
-        return clientRepository.findById(clientId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Client not found with ID: " + clientId
-                ));
-    }
-
-    private void assertCanManageParentBranch(
-            HierarchyNode parentNode,
-            Client client,
-            Authentication authentication
-    ) {
-        if (getUserRoles(authentication).contains(RoleName.ROLE_ADMIN)) {
-            return;
-        }
-
-        Long profileId = getCurrentProfile(authentication).getId();
-
-        if (!canManageBranch(parentNode, client, profileId)) {
-            throw new AccessDeniedException(
-                    "You do not have permission to manage deliverables in this hierarchy branch"
-            );
-        }
-    }
-
-    private void assertCanView(
-            Deliverable deliverable,
-            Client client,
-            Authentication authentication
-    ) {
-        if (getUserRoles(authentication).contains(RoleName.ROLE_ADMIN)) {
-            return;
-        }
-
-        Long profileId = getCurrentProfile(authentication).getId();
-
-        boolean isDeliverableManager = deliverable.getManager().getId().equals(profileId);
-        boolean canManageParent = canManageBranch(deliverable.getNode().getParent(), client, profileId);
-
-        if (!isDeliverableManager && !canManageParent) {
-            throw new AccessDeniedException(
-                    "You do not have permission to access this deliverable"
-            );
-        }
-    }
-
-    private boolean canManageBranch(
-            HierarchyNode parentNode,
-            Client client,
-            Long profileId
-    ) {
-        if (client.getManager().getId().equals(profileId)) {
-            return true;
-        }
-
-        HierarchyNode cursor = parentNode;
-        while (cursor != null) {
-            if (cursor.getNodeType() == NodeType.CAMPAIGN
-                    && campaignRepository.findById(cursor.getId())
-                    .map(c -> c.getManager().getId().equals(profileId))
-                    .orElse(false)) {
-                return true;
-            }
-            if (cursor.getNodeType() == NodeType.PROJECT
-                    && projectRepository.findById(cursor.getId())
-                    .map(p -> p.getManager().getId().equals(profileId))
-                    .orElse(false)) {
-                return true;
-            }
-            cursor = cursor.getParent();
-        }
-        return false;
     }
 
     private EmployeeProfile resolveDeliverableManager(Long profileId) {
@@ -339,44 +332,6 @@ public class DeliverableService {
                     "Due date cannot be before start date"
             );
         }
-    }
-
-    private EmployeeProfile getCurrentProfile(Authentication authentication) {
-        return employeeProfileRepository
-                .findByUser_Id(getPrincipal(authentication).getId())
-                .orElseThrow(() -> new AccessDeniedException("Employee profile not found"));
-    }
-
-    private User getAuthenticatedUser(Authentication authentication) {
-        return userRepository.findById(getPrincipal(authentication).getId())
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Authenticated user not found"
-                ));
-    }
-
-    private UserPrincipal getPrincipal(Authentication authentication) {
-        if (authentication == null
-                || !(authentication.getPrincipal() instanceof UserPrincipal principal)) {
-            throw new AccessDeniedException(
-                    "Authenticated user information is unavailable"
-            );
-        }
-        return principal;
-    }
-
-    private Set<RoleName> getUserRoles(Authentication authentication) {
-        return getPrincipal(authentication)
-                .getAuthorities()
-                .stream()
-                .map(authority -> RoleName.valueOf(authority.getAuthority()))
-                .collect(Collectors.toSet());
-    }
-
-    private String trimOrNull(String value) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        return value.trim();
     }
 
     private DeliverableResponse mapToResponse(Deliverable deliverable, String clientName) {

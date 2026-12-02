@@ -3,8 +3,11 @@ package com.project.taskflowback.service;
 import com.project.taskflowback.dto.task.*;
 import com.project.taskflowback.exception.ResourceNotFoundException;
 import com.project.taskflowback.model.*;
+import com.project.taskflowback.model.security.RoleName;
 import com.project.taskflowback.model.security.User;
 import com.project.taskflowback.repository.ClientRepository;
+import com.project.taskflowback.repository.EmployeeProfileRepository;
+import com.project.taskflowback.repository.HierarchyResourceRepository;
 import com.project.taskflowback.repository.TaskRepository;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -23,17 +26,23 @@ public class TaskService {
 
     private final TaskRepository taskRepository;
     private final ClientRepository clientRepository;
+    private final EmployeeProfileRepository employeeProfileRepository;
+    private final HierarchyResourceRepository resourceRepository;
     private final HierarchyNodeService hierarchyNodeService;
     private final HierarchyAccessService accessService;
 
     public TaskService(
             TaskRepository taskRepository,
             ClientRepository clientRepository,
+            EmployeeProfileRepository employeeProfileRepository,
+            HierarchyResourceRepository resourceRepository,
             HierarchyNodeService hierarchyNodeService,
             HierarchyAccessService accessService
     ) {
         this.taskRepository = taskRepository;
         this.clientRepository = clientRepository;
+        this.employeeProfileRepository = employeeProfileRepository;
+        this.resourceRepository = resourceRepository;
         this.hierarchyNodeService = hierarchyNodeService;
         this.accessService = accessService;
     }
@@ -74,7 +83,7 @@ public class TaskService {
         task.setDueAt(request.dueAt());
         task.setPriority(request.priority() != null ? request.priority() : TaskPriority.MEDIUM);
 
-        return mapToResponse(taskRepository.save(task), client.getClientName(), LocalDateTime.now());
+        return mapSingle(taskRepository.save(task), client.getClientName(), false, LocalDateTime.now());
     }
 
     @Transactional(readOnly = true)
@@ -90,39 +99,36 @@ public class TaskService {
         LocalDateTime now = LocalDateTime.now();
 
         boolean admin = accessService.isAdmin(authentication);
-        List<Task> visible;
+        Long currentUserId = accessService.getPrincipal(authentication).getId();
 
         if (admin) {
-            visible = all;
-        } else {
-            Long profileId = accessService.getCurrentProfile(authentication).getId();
-            boolean hasManagerOrLeadRole = accessService.getUserRoles(authentication).stream()
-                    .anyMatch(r -> r == com.project.taskflowback.model.security.RoleName.ROLE_MANAGER
-                            || r == com.project.taskflowback.model.security.RoleName.ROLE_TEAM_LEAD);
-
-            Map<Long, Boolean> branchCache = new HashMap<>();
-            visible = all.stream()
-                    .filter(t -> {
-                        if (t.getAssignedTo().getId().equals(profileId)) {
-                            return true;
-                        }
-                        if (!hasManagerOrLeadRole) {
-                            return false;
-                        }
-                        Long pId = t.getNode().getParent().getId();
-                        return branchCache.computeIfAbsent(
-                                pId,
-                                id -> accessService.canManageBranch(t.getNode().getParent(), profileId)
-                        );
-                    })
-                    .toList();
+            List<Task> filtered = overdueOnly
+                    ? all.stream().filter(t -> isOverdue(t, now)).toList()
+                    : all;
+            return mapList(filtered, null, currentUserId, true, now);
         }
 
-        List<Task> filtered = overdueOnly
-                ? visible.stream().filter(t -> isOverdue(t, now)).toList()
-                : visible;
+        Long profileId = accessService.getCurrentProfile(authentication).getId();
+        Set<RoleName> roles = accessService.getUserRoles(authentication);
+        boolean isManagerOrLead = roles.contains(RoleName.ROLE_MANAGER)
+                || roles.contains(RoleName.ROLE_TEAM_LEAD);
 
-        return mapList(filtered, now);
+        Map<Long, Boolean> branchCache = new HashMap<>();
+        Map<Long, Boolean> subordinateCache = new HashMap<>();
+
+        List<Task> visible = all.stream()
+                .filter(t -> canViewTask(
+                        t,
+                        currentUserId,
+                        profileId,
+                        isManagerOrLead,
+                        branchCache,
+                        subordinateCache
+                ))
+                .filter(t -> !overdueOnly || isOverdue(t, now))
+                .toList();
+
+        return mapList(visible, profileId, currentUserId, false, now);
     }
 
     @Transactional(readOnly = true)
@@ -132,7 +138,9 @@ public class TaskService {
             boolean overdueOnly,
             Authentication authentication
     ) {
+        Long currentUserId = accessService.getPrincipal(authentication).getId();
         Long profileId = accessService.getCurrentProfile(authentication).getId();
+        boolean admin = accessService.isAdmin(authentication);
         LocalDateTime now = LocalDateTime.now();
 
         List<Task> mine = taskRepository.findAssignedToEmployee(profileId, status, priority);
@@ -140,21 +148,44 @@ public class TaskService {
                 ? mine.stream().filter(t -> isOverdue(t, now)).toList()
                 : mine;
 
-        return mapList(filtered, now);
+        return mapList(filtered, profileId, currentUserId, admin, now);
     }
 
     @Transactional(readOnly = true)
     public TaskResponse getTaskById(Long taskId, Authentication authentication) {
         Task task = findTaskById(taskId);
-        if (!accessService.isAdmin(authentication)) {
+        LocalDateTime now = LocalDateTime.now();
+        boolean admin = accessService.isAdmin(authentication);
+
+        if (!admin) {
+            Long currentUserId = accessService.getPrincipal(authentication).getId();
             Long profileId = accessService.getCurrentProfile(authentication).getId();
-            boolean isAssignee = task.getAssignedTo().getId().equals(profileId);
-            if (!isAssignee && !accessService.canManageBranch(task.getNode().getParent(), authentication)) {
+            Set<RoleName> roles = accessService.getUserRoles(authentication);
+            boolean isManagerOrLead = roles.contains(RoleName.ROLE_MANAGER)
+                    || roles.contains(RoleName.ROLE_TEAM_LEAD);
+
+            boolean canSee = canViewTask(
+                    task,
+                    currentUserId,
+                    profileId,
+                    isManagerOrLead,
+                    new HashMap<>(),
+                    new HashMap<>()
+            );
+
+            if (!canSee) {
                 throw new AccessDeniedException("You do not have permission to view this task");
             }
+
+            if (shouldMaskForAssignee(task, currentUserId, profileId, now)) {
+                throw new AccessDeniedException(
+                        "This task is locked until " + task.getStartAt()
+                );
+            }
         }
+
         Client client = accessService.findClientById(task.getNode().getClientId());
-        return mapToResponse(task, client.getClientName(), LocalDateTime.now());
+        return mapSingle(task, client.getClientName(), false, now);
     }
 
     @Transactional
@@ -164,7 +195,7 @@ public class TaskService {
             Authentication authentication
     ) {
         Task task = findTaskById(taskId);
-        accessService.assertCanManageBranch(task.getNode().getParent(), authentication);
+        assertCanManageTask(task, authentication);
         validateTaskTimes(request.startAt(), request.dueAt());
 
         task.setTitle(request.title().trim());
@@ -172,20 +203,42 @@ public class TaskService {
         task.setStartAt(request.startAt());
         task.setDueAt(request.dueAt());
 
-        Client client = accessService.findClientById(task.getNode().getClientId());
-        return mapToResponse(taskRepository.save(task), client.getClientName(), LocalDateTime.now());
+        Task saved = taskRepository.save(task);
+
+        // Keep task-level resource unlock/expiry schedule aligned with the task
+        List<HierarchyResource> taskResources = resourceRepository.findAllByNodeId(saved.getId());
+        if (!taskResources.isEmpty()) {
+            for (HierarchyResource resource : taskResources) {
+                resource.setReleaseAt(saved.getStartAt());
+                resource.setExpiryAt(saved.getDueAt());
+            }
+            resourceRepository.saveAll(taskResources);
+        }
+
+        Client client = accessService.findClientById(saved.getNode().getClientId());
+        return mapSingle(saved, client.getClientName(), false, LocalDateTime.now());
     }
 
     @Transactional
     public TaskResponse startTask(Long taskId, Authentication authentication) {
         Task task = findTaskById(taskId);
+        LocalDateTime now = LocalDateTime.now();
 
         if (!accessService.isAdmin(authentication)) {
+            Long currentUserId = accessService.getPrincipal(authentication).getId();
             Long profileId = accessService.getCurrentProfile(authentication).getId();
             boolean isAssignee = task.getAssignedTo().getId().equals(profileId);
-            if (!isAssignee && !accessService.canManageBranch(task.getNode().getParent(), authentication)) {
+            boolean isManager = canManageTaskCheck(task, currentUserId, profileId);
+
+            if (!isAssignee && !isManager) {
                 throw new AccessDeniedException(
-                        "Only the assigned employee or branch manager can start this task"
+                        "Only the assigned employee or supervisor can start this task"
+                );
+            }
+
+            if (!isManager && isLocked(task, now)) {
+                throw new AccessDeniedException(
+                        "This task is locked until " + task.getStartAt()
                 );
             }
         }
@@ -199,7 +252,7 @@ public class TaskService {
 
         task.setStatus(TaskStatus.IN_PROGRESS);
         Client client = accessService.findClientById(task.getNode().getClientId());
-        return mapToResponse(taskRepository.save(task), client.getClientName(), LocalDateTime.now());
+        return mapSingle(taskRepository.save(task), client.getClientName(), false, now);
     }
 
     @Transactional
@@ -209,7 +262,7 @@ public class TaskService {
             Authentication authentication
     ) {
         Task task = findTaskById(taskId);
-        accessService.assertCanManageBranch(task.getNode().getParent(), authentication);
+        assertCanManageTask(task, authentication);
 
         TaskStatus next = request.status();
         LocalDateTime now = LocalDateTime.now();
@@ -224,7 +277,7 @@ public class TaskService {
 
         task.setStatus(next);
         Client client = accessService.findClientById(task.getNode().getClientId());
-        return mapToResponse(taskRepository.save(task), client.getClientName(), now);
+        return mapSingle(taskRepository.save(task), client.getClientName(), false, now);
     }
 
     @Transactional
@@ -234,11 +287,11 @@ public class TaskService {
             Authentication authentication
     ) {
         Task task = findTaskById(taskId);
-        accessService.assertCanManageBranch(task.getNode().getParent(), authentication);
+        assertCanManageTask(task, authentication);
 
         task.setPriority(request.priority());
         Client client = accessService.findClientById(task.getNode().getClientId());
-        return mapToResponse(taskRepository.save(task), client.getClientName(), LocalDateTime.now());
+        return mapSingle(taskRepository.save(task), client.getClientName(), false, LocalDateTime.now());
     }
 
     @Transactional
@@ -248,7 +301,7 @@ public class TaskService {
             Authentication authentication
     ) {
         Task task = findTaskById(taskId);
-        accessService.assertCanManageBranch(task.getNode().getParent(), authentication);
+        assertCanManageTask(task, authentication);
 
         if (task.getStatus() == TaskStatus.COMPLETED || task.getStatus() == TaskStatus.CANCELLED) {
             throw new IllegalArgumentException("Cannot reassign a completed or cancelled task");
@@ -261,7 +314,7 @@ public class TaskService {
 
         task.setAssignedTo(newAssignee);
         Client client = accessService.findClientById(task.getNode().getClientId());
-        return mapToResponse(taskRepository.save(task), client.getClientName(), LocalDateTime.now());
+        return mapSingle(taskRepository.save(task), client.getClientName(), false, LocalDateTime.now());
     }
 
     public Task findTaskById(Long taskId) {
@@ -271,7 +324,104 @@ public class TaskService {
                 ));
     }
 
-    private List<TaskResponse> mapList(List<Task> tasks, LocalDateTime now) {
+    public boolean isTaskLockedForAssignee(Task task, Long currentUserId, Long profileId, LocalDateTime now) {
+        return shouldMaskForAssignee(task, currentUserId, profileId, now);
+    }
+
+    /**
+     * Visibility matrix:
+     * - Admin: all tasks
+     * - Manager: tasks in same Client/Campaign/Project/Deliverable branch OR tasks of direct/indirect reports OR created/assigned to self
+     * - Team Lead: tasks created by self OR tasks of employees reporting to self OR tasks in managed Project/Deliverable OR assigned to self
+     * - Employee: only tasks assigned to self
+     */
+    private boolean canViewTask(
+            Task task,
+            Long currentUserId,
+            Long profileId,
+            boolean isManagerOrLead,
+            Map<Long, Boolean> branchCache,
+            Map<Long, Boolean> subordinateCache
+    ) {
+        if (task.getAssignedTo().getId().equals(profileId)) {
+            return true;
+        }
+        if (!isManagerOrLead) {
+            return false;
+        }
+        if (task.getCreatedBy().getId().equals(currentUserId)) {
+            return true;
+        }
+
+        Long assigneeId = task.getAssignedTo().getId();
+        boolean isSub = subordinateCache.computeIfAbsent(
+                assigneeId,
+                id -> accessService.isSubordinate(task.getAssignedTo(), profileId)
+        );
+        if (isSub) {
+            return true;
+        }
+
+        Long parentId = task.getNode().getParent().getId();
+        return branchCache.computeIfAbsent(
+                parentId,
+                id -> accessService.canManageBranch(task.getNode().getParent(), profileId)
+        );
+    }
+
+    private void assertCanManageTask(Task task, Authentication authentication) {
+        if (accessService.isAdmin(authentication)) {
+            return;
+        }
+        Long currentUserId = accessService.getPrincipal(authentication).getId();
+        Long profileId = accessService.getCurrentProfile(authentication).getId();
+        if (!canManageTaskCheck(task, currentUserId, profileId)) {
+            throw new AccessDeniedException(
+                    "You do not have permission to manage this task"
+            );
+        }
+    }
+
+    private boolean canManageTaskCheck(Task task, Long currentUserId, Long profileId) {
+        if (task.getCreatedBy().getId().equals(currentUserId)) {
+            return true;
+        }
+        if (accessService.isSubordinate(task.getAssignedTo(), profileId)) {
+            return true;
+        }
+        return accessService.canManageBranch(task.getNode().getParent(), profileId);
+    }
+
+    private boolean shouldMaskForAssignee(
+            Task task,
+            Long currentUserId,
+            Long profileId,
+            LocalDateTime now
+    ) {
+        if (!isLocked(task, now)) {
+            return false;
+        }
+        if (task.getCreatedBy().getId().equals(currentUserId)) {
+            return false;
+        }
+        if (profileId != null && (accessService.isSubordinate(task.getAssignedTo(), profileId)
+                || accessService.canManageBranch(task.getNode().getParent(), profileId))) {
+            return false;
+        }
+        return profileId != null && task.getAssignedTo().getId().equals(profileId);
+    }
+
+    private boolean isLocked(Task task, LocalDateTime now) {
+        return task.getStartAt() != null && now.isBefore(task.getStartAt());
+    }
+
+    private List<TaskResponse> mapList(
+            List<Task> tasks,
+            Long profileId,
+            Long currentUserId,
+            boolean isAdmin,
+            LocalDateTime now
+    ) {
         if (tasks.isEmpty()) {
             return List.of();
         }
@@ -282,13 +432,40 @@ public class TaskService {
         Map<Long, String> clientNamesById = clientRepository.findAllById(clientIds).stream()
                 .collect(Collectors.toMap(Client::getId, Client::getClientName));
 
+        Map<Long, String> creatorNameCache = new HashMap<>();
+
         return tasks.stream()
-                .map(t -> mapToResponse(
-                        t,
-                        clientNamesById.getOrDefault(t.getNode().getClientId(), ""),
-                        now
-                ))
+                .map(t -> {
+                    boolean mask = !isAdmin && shouldMaskForAssignee(t, currentUserId, profileId, now);
+                    String assignedByName = resolveCreatorName(t.getCreatedBy(), creatorNameCache);
+                    return mapToResponse(
+                            t,
+                            clientNamesById.getOrDefault(t.getNode().getClientId(), ""),
+                            assignedByName,
+                            mask,
+                            now
+                    );
+                })
                 .toList();
+    }
+
+    private TaskResponse mapSingle(
+            Task task,
+            String clientName,
+            boolean maskDescription,
+            LocalDateTime now
+    ) {
+        String assignedByName = resolveCreatorName(task.getCreatedBy(), new HashMap<>());
+        return mapToResponse(task, clientName, assignedByName, maskDescription, now);
+    }
+
+    private String resolveCreatorName(User creator, Map<Long, String> cache) {
+        return cache.computeIfAbsent(
+                creator.getId(),
+                uid -> employeeProfileRepository.findByUser_Id(uid)
+                        .map(EmployeeProfile::getFullName)
+                        .orElse(creator.getUsername())
+        );
     }
 
     private void validateTaskTimes(LocalDateTime startAt, LocalDateTime dueAt) {
@@ -304,7 +481,13 @@ public class TaskService {
                 && task.getStatus() != TaskStatus.CANCELLED;
     }
 
-    private TaskResponse mapToResponse(Task task, String clientName, LocalDateTime now) {
+    private TaskResponse mapToResponse(
+            Task task,
+            String clientName,
+            String assignedByName,
+            boolean maskDescription,
+            LocalDateTime now
+    ) {
         HierarchyNode node = task.getNode();
         HierarchyNode parent = node.getParent();
 
@@ -315,15 +498,17 @@ public class TaskService {
                 node.getClientId(),
                 clientName,
                 task.getTitle(),
-                task.getDescription(),
+                maskDescription ? null : task.getDescription(),
                 task.getAssignedTo().getId(),
                 task.getAssignedTo().getFullName(),
                 task.getCreatedBy().getId(),
                 task.getCreatedBy().getUsername(),
+                assignedByName,
                 task.getStartAt(),
                 task.getDueAt(),
                 task.getPriority(),
                 task.getStatus(),
+                isLocked(task, now),
                 isOverdue(task, now),
                 task.getCompletedAt(),
                 task.getCreatedAt(),

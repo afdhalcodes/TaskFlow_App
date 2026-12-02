@@ -33,7 +33,7 @@ public class CampaignController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD', 'EMPLOYEE')")
     public ResponseEntity<List<CampaignResponse>> getCampaigns(
             @RequestParam(required = false) Long clientId,
             Authentication authentication
@@ -44,7 +44,7 @@ public class CampaignController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD', 'EMPLOYEE')")
     public ResponseEntity<CampaignResponse> getCampaignById(
             @PathVariable Long id,
             Authentication authentication
@@ -67,7 +67,7 @@ public class CampaignController {
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'TEAM_LEAD')")
     public ResponseEntity<CampaignResponse> updateCampaignStatus(
             @PathVariable Long id,
             @Valid @RequestBody CampaignStatusRequest request,

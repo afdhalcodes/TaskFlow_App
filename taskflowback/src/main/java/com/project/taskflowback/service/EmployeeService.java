@@ -70,7 +70,7 @@ public class EmployeeService {
         }
 
         Set<Role> roles = resolveRoles(request.roleNames(), false);
-        Set<Department> departments = resolveDepartments(request.departmentIds(), Set.of());
+        Set<Department> departments = resolveDepartments(request.departmentIds(), Set.of(), true);
         EmployeeProfile reportingManager = resolveReportingPerson(request.reportsToId(), null);
 
         String temporaryPassword = passwordGenerator.generatePassword();
@@ -137,11 +137,16 @@ public class EmployeeService {
         }
 
         Set<Role> roles = resolveRoles(request.roleNames(), currentlyAdmin);
+        boolean willBeAdmin = roles.stream().anyMatch(r -> r.getRoleName() == RoleName.ROLE_ADMIN);
 
         Set<Long> existingDeptIds = employee.getDepartments().stream()
                 .map(Department::getId)
                 .collect(Collectors.toSet());
-        Set<Department> departments = resolveDepartments(request.departmentIds(), existingDeptIds);
+        Set<Department> departments = resolveDepartments(
+                request.departmentIds(),
+                existingDeptIds,
+                !willBeAdmin
+        );
 
         // Ensure no department headed by this employee is removed from their departments
         Set<Long> nextDeptIds = departments.stream()
@@ -206,6 +211,22 @@ public class EmployeeService {
                         "Employee profile not found for the current user"
                 ));
         return mapToResponse(profile);
+    }
+
+    @Transactional(readOnly = true)
+    public List<EmployeeResponse> getAssignableLeads() {
+        return employeeProfileRepository
+                .findDistinctByUser_Roles_RoleNameIn(
+                        Set.of(RoleName.ROLE_MANAGER, RoleName.ROLE_TEAM_LEAD)
+                )
+                .stream()
+                .filter(emp -> emp.getUser().isEnabled())
+                .sorted(Comparator.comparing(
+                        EmployeeProfile::getFullName,
+                        String.CASE_INSENSITIVE_ORDER
+                ))
+                .map(this::mapToResponse)
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -352,30 +373,32 @@ public class EmployeeService {
     }
 
     private Set<Role> resolveRoles(Set<RoleName> roleNames, boolean allowExistingAdminRole) {
-        if (roleNames == null || roleNames.isEmpty()) {
-            throw new IllegalArgumentException("At least one role must be assigned");
+        if (roleNames == null || roleNames.size() != 1) {
+            throw new IllegalArgumentException("Each user must have exactly one role");
         }
-        if (roleNames.contains(RoleName.ROLE_ADMIN) && !allowExistingAdminRole) {
+
+        RoleName roleName = roleNames.iterator().next();
+        if (roleName == RoleName.ROLE_ADMIN && !allowExistingAdminRole) {
             throw new IllegalArgumentException(
                     "ADMIN role cannot be assigned through employee management"
             );
         }
 
-        Set<Role> roles = new HashSet<>();
-        for (RoleName roleName : roleNames) {
-            Role role = roleRepository.findByRoleName(roleName)
-                    .orElseThrow(() -> new ResourceNotFoundException("Role not found: " + roleName));
-            roles.add(role);
-        }
-        return roles;
+        Role role = roleRepository.findByRoleName(roleName)
+                .orElseThrow(() -> new ResourceNotFoundException("Role not found: " + roleName));
+        return new HashSet<>(Set.of(role));
     }
 
     private Set<Department> resolveDepartments(
             Set<Long> departmentIds,
-            Set<Long> alreadyAssignedDeptIds
+            Set<Long> alreadyAssignedDeptIds,
+            boolean requireAtLeastOne
     ) {
         if (departmentIds == null || departmentIds.isEmpty()) {
-            throw new IllegalArgumentException("At least one department must be assigned");
+            if (requireAtLeastOne) {
+                throw new IllegalArgumentException("At least one department must be assigned");
+            }
+            return new HashSet<>();
         }
 
         Set<Department> departments =
