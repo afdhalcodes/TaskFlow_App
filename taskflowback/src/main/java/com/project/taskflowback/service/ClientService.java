@@ -6,6 +6,7 @@ import com.project.taskflowback.exception.ResourceNotFoundException;
 import com.project.taskflowback.model.Client;
 import com.project.taskflowback.model.EmployeeProfile;
 import com.project.taskflowback.model.HierarchyNode;
+import com.project.taskflowback.model.NotificationType;
 import com.project.taskflowback.model.security.RoleName;
 import com.project.taskflowback.model.security.User;
 import com.project.taskflowback.repository.ClientRepository;
@@ -31,17 +32,20 @@ public class ClientService {
     private final EmployeeProfileRepository employeeProfileRepository;
     private final UserRepository userRepository;
     private final HierarchyNodeService hierarchyNodeService;
+    private final NotificationService notificationService;
 
     public ClientService(
             ClientRepository clientRepository,
             EmployeeProfileRepository employeeProfileRepository,
             UserRepository userRepository,
-            HierarchyNodeService hierarchyNodeService
+            HierarchyNodeService hierarchyNodeService,
+            NotificationService notificationService
     ) {
         this.clientRepository = clientRepository;
         this.employeeProfileRepository = employeeProfileRepository;
         this.userRepository = userRepository;
         this.hierarchyNodeService = hierarchyNodeService;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -52,7 +56,6 @@ public class ClientService {
 
         Set<RoleName> userRoles = getUserRoles(authentication);
 
-        // Only Admin and Manager can create clients.
         if (!hasAdminOrManagerRole(userRoles)) {
             throw new AccessDeniedException(
                     "You do not have permission to create clients"
@@ -61,24 +64,17 @@ public class ClientService {
 
         String clientName = request.clientName().trim();
 
-        // Check duplicate client name.
         if (clientRepository.existsByClientNameIgnoreCase(clientName)) {
             throw new ResourceAlreadyExistsException(
                     "Client already exists: " + clientName
             );
         }
 
-        // Resolve and validate the assigned Manager.
         EmployeeProfile manager = resolveManager(request.managerId());
-
-        // Get the currently authenticated user.
         User createdBy = getAuthenticatedUser(authentication);
-
-        // Every client is the root node of its own hierarchy.
         HierarchyNode node = hierarchyNodeService.createClientNode();
 
         Client client = new Client();
-
         client.setNode(node);
         client.setClientName(clientName);
         client.setContactPerson(request.contactPerson().trim());
@@ -86,12 +82,24 @@ public class ClientService {
         client.setPhone(trimOrNull(request.phone()));
         client.setAddress(trimOrNull(request.address()));
         client.setDescription(trimOrNull(request.description()));
+        client.setDeadlineDate(request.deadlineDate());
 
         client.setManager(manager);
         client.setCreatedBy(createdBy);
         client.setActive(true);
 
         Client savedClient = clientRepository.save(client);
+
+        notificationService.notifyAssignment(
+                manager.getUser(),
+                createdBy,
+                NotificationType.CLIENT_ASSIGNED,
+                "Client",
+                savedClient.getClientName(),
+                "CLIENT",
+                savedClient.getId(),
+                null
+        );
 
         return mapToResponse(savedClient);
     }
@@ -103,7 +111,6 @@ public class ClientService {
 
         Set<RoleName> userRoles = getUserRoles(authentication);
 
-        // Only Admin and Manager can view clients.
         if (!hasAdminOrManagerRole(userRoles)) {
             throw new AccessDeniedException(
                     "You do not have permission to view clients"
@@ -156,13 +163,12 @@ public class ClientService {
                 ))
                 .map(emp -> new ClientManagerOptionResponse(
                         emp.getId(),
-                        emp.getFullName(),
                         emp.getEmployeeCode(),
+                        emp.getFullName(),
                         emp.getDesignation()
                 ))
                 .toList();
     }
-
 
     @Transactional
     public ClientResponse updateClient(
@@ -175,17 +181,14 @@ public class ClientService {
 
         Set<RoleName> userRoles = getUserRoles(authentication);
 
-        // Admin can update any client.
         if (!userRoles.contains(RoleName.ROLE_ADMIN)) {
 
-            // Non-admin users must be Managers.
             if (!userRoles.contains(RoleName.ROLE_MANAGER)) {
                 throw new AccessDeniedException(
                         "You do not have permission to update clients"
                 );
             }
 
-            // Only the assigned Manager can update this client.
             EmployeeProfile currentManager =
                     employeeProfileRepository.findByUser_Id(
                             getPrincipal(authentication).getId()
@@ -204,7 +207,6 @@ public class ClientService {
 
         String clientName = request.clientName().trim();
 
-        // Prevent duplicate names, excluding the current client.
         if (clientRepository.existsByClientNameIgnoreCaseAndIdNot(
                 clientName,
                 clientId
@@ -220,6 +222,7 @@ public class ClientService {
         client.setPhone(trimOrNull(request.phone()));
         client.setAddress(trimOrNull(request.address()));
         client.setDescription(trimOrNull(request.description()));
+        client.setDeadlineDate(request.deadlineDate());
 
         Client updatedClient = clientRepository.save(client);
 
@@ -235,7 +238,6 @@ public class ClientService {
 
         Set<RoleName> userRoles = getUserRoles(authentication);
 
-        // Only Admin can activate or deactivate clients.
         if (!userRoles.contains(RoleName.ROLE_ADMIN)) {
             throw new AccessDeniedException(
                     "Only Admin can change client status"
@@ -243,11 +245,9 @@ public class ClientService {
         }
 
         Client client = findClientById(clientId);
-
         client.setActive(request.active());
 
         Client updatedClient = clientRepository.save(client);
-
         return mapToResponse(updatedClient);
     }
 
@@ -259,11 +259,8 @@ public class ClientService {
     ) {
         Set<RoleName> userRoles = getUserRoles(authentication);
 
-        // Find the existing client.
         Client client = findClientById(clientId);
 
-        // Admin can reassign any client. A Manager can only hand over
-        // a client that is currently assigned to them.
         if (!userRoles.contains(RoleName.ROLE_ADMIN)) {
 
             if (!userRoles.contains(RoleName.ROLE_MANAGER)) {
@@ -288,7 +285,6 @@ public class ClientService {
             }
         }
 
-        // Validate the new manager and retrieve their employee profile.
         EmployeeProfile newManager = resolveManager(
                 request.managerProfileId()
         );
@@ -299,15 +295,24 @@ public class ClientService {
             );
         }
 
-        // Update only the assigned manager.
         client.setManager(newManager);
 
         Client updatedClient = clientRepository.save(client);
 
+        User actor = getAuthenticatedUser(authentication);
+        notificationService.notifyAssignment(
+                newManager.getUser(),
+                actor,
+                NotificationType.CLIENT_ASSIGNED,
+                "Client",
+                updatedClient.getClientName(),
+                "CLIENT",
+                updatedClient.getId(),
+                null
+        );
+
         return mapToResponse(updatedClient);
     }
-
-    // HELPER METHODS
 
     private Client findClientById(Long clientId) {
 
@@ -328,14 +333,12 @@ public class ClientService {
                         )
                 );
 
-        // The selected Manager must have an enabled account.
         if (!manager.getUser().isEnabled()) {
             throw new IllegalArgumentException(
                     "The selected Manager has a disabled account"
             );
         }
 
-        // The selected employee must have ROLE_MANAGER.
         boolean isManager = manager.getUser().getRoles()
                 .stream()
                 .anyMatch(role ->
@@ -424,6 +427,7 @@ public class ClientService {
                 client.getPhone(),
                 client.getAddress(),
                 client.getDescription(),
+                client.getDeadlineDate(),
                 manager.getId(),
                 manager.getFullName(),
                 createdBy.getId(),

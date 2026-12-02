@@ -1,92 +1,24 @@
-import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
-import AdminLayout from './components/AdminLayout';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute';
 import { AuthProvider, getHomePathForUser, useAuth } from './context/AuthContext';
-import AdminDashboardPage from './pages/admin/AdminDashboardPage';
+import AdminWorkspacePage from './pages/admin/AdminWorkspacePage';
 import DepartmentsPage from './pages/admin/DepartmentsPage';
 import EmployeesPage from './pages/admin/EmployeesPage';
+import CalendarPage from './pages/calendar/CalendarPage';
 import CampaignsPage from './pages/campaigns/CampaignsPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
 import ClientsPage from './pages/clients/ClientsPage';
 import DeliverablesPage from './pages/deliverables/DeliverablesPage';
+import EmployeeResourcesPage from './pages/employee/EmployeeResourcesPage';
+import EmployeeWorkspacePage from './pages/employee/EmployeeWorkspacePage';
+import TeamLeadWorkspacePage from './pages/lead/TeamLeadWorkspacePage';
 import LoginPage from './pages/LoginPage';
+import ManagerWorkspacePage from './pages/manager/ManagerWorkspacePage';
+import NotificationsPage from './pages/notifications/NotificationsPage';
+import ProfilePage from './pages/profile/ProfilePage';
 import ProjectsPage from './pages/projects/ProjectsPage';
 import TasksPage from './pages/tasks/TasksPage';
 import TeamDirectoryPage from './pages/team/TeamDirectoryPage';
-
-function RoleOverview({
-  portal,
-  title,
-  campaignsPath,
-  projectsPath,
-  deliverablesPath,
-  tasksPath,
-  teamPath,
-}) {
-  const { user } = useAuth();
-
-  return (
-    <AdminLayout
-      portal={portal}
-      title={title}
-      subtitle={`Signed in as ${user?.username} (${user?.email})`}
-    >
-      <div className="panel-card">
-        <h2 className="panel-title">Workspace Ready</h2>
-        <p className="panel-subtitle">
-          Active role: {(user?.roles || []).map((r) => r.replace('ROLE_', '')).join(', ')}
-        </p>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          {campaignsPath && (
-            <Link
-              to={campaignsPath}
-              className="btn-secondary"
-              style={{ display: 'inline-block', textDecoration: 'none' }}
-            >
-              Campaigns
-            </Link>
-          )}
-          {projectsPath && (
-            <Link
-              to={projectsPath}
-              className="btn-secondary"
-              style={{ display: 'inline-block', textDecoration: 'none' }}
-            >
-              Projects
-            </Link>
-          )}
-          {deliverablesPath && (
-            <Link
-              to={deliverablesPath}
-              className="btn-secondary"
-              style={{ display: 'inline-block', textDecoration: 'none' }}
-            >
-              Deliverables
-            </Link>
-          )}
-          {tasksPath && (
-            <Link
-              to={tasksPath}
-              className="btn-primary"
-              style={{ display: 'inline-block', textDecoration: 'none' }}
-            >
-              Open Tasks
-            </Link>
-          )}
-          {teamPath && (
-            <Link
-              to={teamPath}
-              className="btn-secondary"
-              style={{ display: 'inline-block', textDecoration: 'none' }}
-            >
-              Open Team Directory
-            </Link>
-          )}
-        </div>
-      </div>
-    </AdminLayout>
-  );
-}
 
 function RootRedirect() {
   const { user, loading } = useAuth();
@@ -114,12 +46,16 @@ export default function App() {
 
           {/* ADMIN */}
           <Route
-            path="/admin/dashboard"
+            path="/admin/workspace"
             element={
               <ProtectedRoute allowedRoles={['ROLE_ADMIN']}>
-                <AdminDashboardPage />
+                <AdminWorkspacePage />
               </ProtectedRoute>
             }
+          />
+          <Route
+            path="/admin/dashboard"
+            element={<Navigate to="/admin/workspace" replace />}
           />
           <Route
             path="/admin/departments"
@@ -177,23 +113,43 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/admin/calendar"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_ADMIN']}>
+                <CalendarPage portal="admin" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/notifications"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_ADMIN']}>
+                <NotificationsPage portal="admin" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/profile"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_ADMIN']}>
+                <ProfilePage portal="admin" />
+              </ProtectedRoute>
+            }
+          />
 
           {/* MANAGER */}
           <Route
-            path="/manager/dashboard"
+            path="/manager/workspace"
             element={
               <ProtectedRoute allowedRoles={['ROLE_MANAGER']}>
-                <RoleOverview
-                  portal="manager"
-                  title="Manager Overview"
-                  campaignsPath="/manager/campaigns"
-                  projectsPath="/manager/projects"
-                  deliverablesPath="/manager/deliverables"
-                  tasksPath="/manager/tasks"
-                  teamPath="/manager/team"
-                />
+                <ManagerWorkspacePage />
               </ProtectedRoute>
             }
+          />
+          <Route
+            path="/manager/dashboard"
+            element={<Navigate to="/manager/workspace" replace />}
           />
           <Route
             path="/manager/clients"
@@ -236,6 +192,14 @@ export default function App() {
             }
           />
           <Route
+            path="/manager/calendar"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_MANAGER']}>
+                <CalendarPage portal="manager" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/manager/team"
             element={
               <ProtectedRoute allowedRoles={['ROLE_MANAGER']}>
@@ -243,23 +207,35 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/manager/notifications"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_MANAGER']}>
+                <NotificationsPage portal="manager" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/manager/profile"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_MANAGER']}>
+                <ProfilePage portal="manager" />
+              </ProtectedRoute>
+            }
+          />
 
           {/* TEAM LEAD */}
           <Route
-            path="/lead/dashboard"
+            path="/lead/workspace"
             element={
               <ProtectedRoute allowedRoles={['ROLE_TEAM_LEAD']}>
-                <RoleOverview
-                  portal="lead"
-                  title="Team Lead Overview"
-                  campaignsPath="/lead/campaigns"
-                  projectsPath="/lead/projects"
-                  deliverablesPath="/lead/deliverables"
-                  tasksPath="/lead/tasks"
-                  teamPath="/lead/team"
-                />
+                <TeamLeadWorkspacePage />
               </ProtectedRoute>
             }
+          />
+          <Route
+            path="/lead/dashboard"
+            element={<Navigate to="/lead/workspace" replace />}
           />
           <Route
             path="/lead/campaigns"
@@ -294,6 +270,14 @@ export default function App() {
             }
           />
           <Route
+            path="/lead/calendar"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_TEAM_LEAD']}>
+                <CalendarPage portal="lead" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/lead/team"
             element={
               <ProtectedRoute allowedRoles={['ROLE_TEAM_LEAD']}>
@@ -301,22 +285,35 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/lead/notifications"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_TEAM_LEAD']}>
+                <NotificationsPage portal="lead" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/lead/profile"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_TEAM_LEAD']}>
+                <ProfilePage portal="lead" />
+              </ProtectedRoute>
+            }
+          />
 
           {/* EMPLOYEE */}
           <Route
-            path="/employee/dashboard"
+            path="/employee/workspace"
             element={
               <ProtectedRoute allowedRoles={['ROLE_EMPLOYEE']}>
-                <RoleOverview
-                  portal="employee"
-                  title="Employee Overview"
-                  campaignsPath="/employee/campaigns"
-                  projectsPath="/employee/projects"
-                  deliverablesPath="/employee/deliverables"
-                  tasksPath="/employee/tasks"
-                />
+                <EmployeeWorkspacePage />
               </ProtectedRoute>
             }
+          />
+          <Route
+            path="/employee/dashboard"
+            element={<Navigate to="/employee/workspace" replace />}
           />
           <Route
             path="/employee/campaigns"
@@ -347,6 +344,38 @@ export default function App() {
             element={
               <ProtectedRoute allowedRoles={['ROLE_EMPLOYEE']}>
                 <TasksPage portal="employee" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/employee/resources"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_EMPLOYEE']}>
+                <EmployeeResourcesPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/employee/calendar"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_EMPLOYEE']}>
+                <CalendarPage portal="employee" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/employee/notifications"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_EMPLOYEE']}>
+                <NotificationsPage portal="employee" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/employee/profile"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_EMPLOYEE']}>
+                <ProfilePage portal="employee" />
               </ProtectedRoute>
             }
           />

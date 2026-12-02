@@ -4,6 +4,8 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
+import java.time.LocalDate;
+
 public record ClientUpdateRequest(
 
         @NotBlank(message = "Client name is required")
@@ -25,7 +27,9 @@ public record ClientUpdateRequest(
         String address,
 
         @Size(max = 1000, message = "Description cannot exceed 1000 characters")
-        String description
+        String description,
+
+        LocalDate deadlineDate
 
 ) {
 }

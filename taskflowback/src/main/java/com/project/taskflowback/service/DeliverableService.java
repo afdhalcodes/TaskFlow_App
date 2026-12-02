@@ -25,6 +25,7 @@ public class DeliverableService {
     private final EmployeeProfileRepository employeeProfileRepository;
     private final HierarchyNodeService hierarchyNodeService;
     private final HierarchyAccessService accessService;
+    private final NotificationService notificationService;
 
     public DeliverableService(
             DeliverableRepository deliverableRepository,
@@ -32,7 +33,8 @@ public class DeliverableService {
             TaskRepository taskRepository,
             EmployeeProfileRepository employeeProfileRepository,
             HierarchyNodeService hierarchyNodeService,
-            HierarchyAccessService accessService
+            HierarchyAccessService accessService,
+            NotificationService notificationService
     ) {
         this.deliverableRepository = deliverableRepository;
         this.clientRepository = clientRepository;
@@ -40,6 +42,7 @@ public class DeliverableService {
         this.employeeProfileRepository = employeeProfileRepository;
         this.hierarchyNodeService = hierarchyNodeService;
         this.accessService = accessService;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -92,7 +95,20 @@ public class DeliverableService {
         deliverable.setManager(manager);
         deliverable.setCreatedBy(createdBy);
 
-        return mapToResponse(deliverableRepository.save(deliverable), client.getClientName());
+        Deliverable saved = deliverableRepository.save(deliverable);
+
+        notificationService.notifyAssignment(
+                manager.getUser(),
+                createdBy,
+                NotificationType.DELIVERABLE_ASSIGNED,
+                "Deliverable",
+                saved.getName(),
+                "DELIVERABLE",
+                saved.getId(),
+                null
+        );
+
+        return mapToResponse(saved, client.getClientName());
     }
 
     @Transactional(readOnly = true)
@@ -202,9 +218,26 @@ public class DeliverableService {
             accessService.assertCanManageBranch(deliverable.getNode(), authentication);
         }
 
+        DeliverableStatus prev = deliverable.getStatus();
         deliverable.setStatus(request.status());
+        Deliverable saved = deliverableRepository.save(deliverable);
 
-        return mapToResponse(deliverableRepository.save(deliverable), client.getClientName());
+        if (prev != request.status()
+                && (request.status() == DeliverableStatus.IN_REVIEW
+                || request.status() == DeliverableStatus.COMPLETED)) {
+            User actor = accessService.getAuthenticatedUser(authentication);
+            notificationService.notifyNodeStatusChange(
+                    saved.getManager().getUser(),
+                    actor,
+                    "Deliverable",
+                    saved.getName(),
+                    request.status().name(),
+                    "DELIVERABLE",
+                    saved.getId()
+            );
+        }
+
+        return mapToResponse(saved, client.getClientName());
     }
 
     @Transactional
@@ -227,11 +260,22 @@ public class DeliverableService {
         }
 
         deliverable.setManager(newManager);
+        Deliverable saved = deliverableRepository.save(deliverable);
 
-        return mapToResponse(deliverableRepository.save(deliverable), client.getClientName());
+        User actor = accessService.getAuthenticatedUser(authentication);
+        notificationService.notifyAssignment(
+                newManager.getUser(),
+                actor,
+                NotificationType.DELIVERABLE_ASSIGNED,
+                "Deliverable",
+                saved.getName(),
+                "DELIVERABLE",
+                saved.getId(),
+                null
+        );
+
+        return mapToResponse(saved, client.getClientName());
     }
-
-    // HELPER METHODS
 
     private boolean isCreator(Deliverable deliverable, Authentication authentication) {
         Long currentUserId = accessService.getPrincipal(authentication).getId();

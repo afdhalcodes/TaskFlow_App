@@ -20,17 +20,20 @@ public class TaskSubmissionService {
     private final TaskRepository taskRepository;
     private final TaskService taskService;
     private final HierarchyAccessService accessService;
+    private final NotificationService notificationService;
 
     public TaskSubmissionService(
             TaskSubmissionRepository submissionRepository,
             TaskRepository taskRepository,
             TaskService taskService,
-            HierarchyAccessService accessService
+            HierarchyAccessService accessService,
+            NotificationService notificationService
     ) {
         this.submissionRepository = submissionRepository;
         this.taskRepository = taskRepository;
         this.taskService = taskService;
         this.accessService = accessService;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -84,9 +87,18 @@ public class TaskSubmissionService {
         }
 
         task.setStatus(TaskStatus.IN_REVIEW);
+        task.setOverdueEscalated(false);
         taskRepository.save(task);
 
-        return mapToResponse(submissionRepository.save(submission));
+        TaskSubmission saved = submissionRepository.save(submission);
+        notificationService.resolveActionNotifications(
+                "TASK",
+                task.getId(),
+                NotificationType.TASK_OVERDUE_ESCALATION
+        );
+        notificationService.notifyTaskSubmitted(task, submitter);
+
+        return mapToResponse(saved);
     }
 
     @Transactional(readOnly = true)
@@ -166,13 +178,17 @@ public class TaskSubmissionService {
         if (request.reviewStatus() == ReviewStatus.APPROVED) {
             task.setStatus(TaskStatus.COMPLETED);
             task.setCompletedAt(now);
+            task.setOverdueEscalated(false);
         } else {
             task.setStatus(TaskStatus.REVISION_REQUIRED);
             task.setCompletedAt(null);
         }
         taskRepository.save(task);
 
-        return mapToResponse(submissionRepository.save(submission));
+        TaskSubmission saved = submissionRepository.save(submission);
+        notificationService.notifyTaskReviewed(task, request.reviewStatus(), comment, reviewer);
+
+        return mapToResponse(saved);
     }
 
     private void assertCanReviewTask(Task task, Authentication authentication) {

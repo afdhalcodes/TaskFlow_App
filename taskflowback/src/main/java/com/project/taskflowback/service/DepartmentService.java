@@ -8,6 +8,7 @@ import com.project.taskflowback.exception.ResourceAlreadyExistsException;
 import com.project.taskflowback.exception.ResourceNotFoundException;
 import com.project.taskflowback.model.Department;
 import com.project.taskflowback.model.EmployeeProfile;
+import com.project.taskflowback.model.NotificationType;
 import com.project.taskflowback.repository.DepartmentRepository;
 import com.project.taskflowback.repository.EmployeeProfileRepository;
 import org.springframework.data.domain.Sort;
@@ -22,13 +23,16 @@ public class DepartmentService {
 
     private final DepartmentRepository departmentRepository;
     private final EmployeeProfileRepository employeeProfileRepository;
+    private final NotificationService notificationService;
 
     public DepartmentService(
             DepartmentRepository departmentRepository,
-            EmployeeProfileRepository employeeProfileRepository
+            EmployeeProfileRepository employeeProfileRepository,
+            NotificationService notificationService
     ) {
         this.departmentRepository = departmentRepository;
         this.employeeProfileRepository = employeeProfileRepository;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -36,41 +40,29 @@ public class DepartmentService {
 
         String departmentName = request.departmentName().trim();
 
-        // Check whether department already exists
         if (departmentRepository.existsByDepartmentNameIgnoreCase(departmentName)) {
-
             throw new ResourceAlreadyExistsException(
                     "Department already exists: " + departmentName
             );
         }
 
         Department department = new Department();
-
         department.setDepartmentName(departmentName);
         department.setDescription(
-                request.description() == null
-                        ? null
-                        : request.description().trim()
+                request.description() == null ? null : request.description().trim()
         );
-
         department.setActive(true);
-
         department.setDepartmentHead(null);
 
-        // Save department
         Department savedDepartment = departmentRepository.save(department);
-
         return mapToResponse(savedDepartment);
     }
 
     @Transactional(readOnly = true)
     public List<DepartmentResponse> getAllDepartments(Authentication authentication) {
-
-        boolean isAdmin = hasAdminRole(authentication);
-
         List<Department> departments;
 
-        if (isAdmin) {
+        if (hasAdminRole(authentication)) {
             departments = departmentRepository.findAll(
                     Sort.by(Sort.Direction.ASC, "departmentName")
             );
@@ -90,11 +82,8 @@ public class DepartmentService {
     ) {
         Department department = findDepartmentById(departmentId);
 
-        // Non-admin users cannot view inactive departments.
         if (!hasAdminRole(authentication) && !department.isActive()) {
-            throw new ResourceNotFoundException(
-                    "Department not found with ID: " + departmentId
-            );
+            throw new ResourceNotFoundException("Department not found");
         }
 
         return mapToResponse(department);
@@ -106,24 +95,19 @@ public class DepartmentService {
             DepartmentRequest request
     ) {
         Department department = findDepartmentById(departmentId);
-
-        String departmentName = request.departmentName().trim();
+        String newDepartmentName = request.departmentName().trim();
 
         if (departmentRepository.existsByDepartmentNameIgnoreCaseAndIdNot(
-                departmentName,
-                departmentId
-        )) {
+                newDepartmentName, departmentId)) {
             throw new ResourceAlreadyExistsException(
-                    "Department already exists: " + departmentName
+                    "Department already exists: " + newDepartmentName
             );
         }
 
-        department.setDepartmentName(departmentName);
+        department.setDepartmentName(newDepartmentName);
         department.setDescription(trimDescription(request.description()));
 
-        Department updatedDepartment = departmentRepository.save(department);
-
-        return mapToResponse(updatedDepartment);
+        return mapToResponse(departmentRepository.save(department));
     }
 
     @Transactional
@@ -132,12 +116,9 @@ public class DepartmentService {
             DepartmentStatusRequest request
     ) {
         Department department = findDepartmentById(departmentId);
-
         department.setActive(request.active());
 
-        Department updatedDepartment = departmentRepository.save(department);
-
-        return mapToResponse(updatedDepartment);
+        return mapToResponse(departmentRepository.save(department));
     }
 
     @Transactional
@@ -145,15 +126,10 @@ public class DepartmentService {
             Long departmentId,
             DepartmentHeadRequest request
     ) {
-        Department department = departmentRepository.findById(departmentId)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("Department not found")
-                );
+        Department department = findDepartmentById(departmentId);
 
-        // Null employeeId means remove the department head.
         if (request.employeeId() == null) {
             department.setDepartmentHead(null);
-
             return mapToResponse(departmentRepository.save(department));
         }
 
@@ -162,7 +138,6 @@ public class DepartmentService {
                         new ResourceNotFoundException("Employee not found")
                 );
 
-        // Check whether the employee belongs to this department.
         boolean belongsToDepartment = employee.getDepartments()
                 .stream()
                 .anyMatch(employeeDepartment ->
@@ -176,11 +151,21 @@ public class DepartmentService {
         }
 
         department.setDepartmentHead(employee);
+        Department saved = departmentRepository.save(department);
 
-        return mapToResponse(departmentRepository.save(department));
+        notificationService.notifyAssignment(
+                employee.getUser(),
+                null,
+                NotificationType.DEPARTMENT_HEAD_ASSIGNED,
+                "Department Head",
+                saved.getDepartmentName(),
+                "DEPARTMENT",
+                saved.getId(),
+                null
+        );
+
+        return mapToResponse(saved);
     }
-
-    // HELPER METHODS
 
     private Department findDepartmentById(Long departmentId) {
         return departmentRepository.findById(departmentId)
@@ -201,7 +186,6 @@ public class DepartmentService {
     }
 
     private DepartmentResponse mapToResponse(Department department) {
-
         EmployeeProfile departmentHead = department.getDepartmentHead();
 
         return new DepartmentResponse(

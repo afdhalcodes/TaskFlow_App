@@ -30,6 +30,7 @@ public class TaskService {
     private final HierarchyResourceRepository resourceRepository;
     private final HierarchyNodeService hierarchyNodeService;
     private final HierarchyAccessService accessService;
+    private final NotificationService notificationService;
 
     public TaskService(
             TaskRepository taskRepository,
@@ -37,7 +38,8 @@ public class TaskService {
             EmployeeProfileRepository employeeProfileRepository,
             HierarchyResourceRepository resourceRepository,
             HierarchyNodeService hierarchyNodeService,
-            HierarchyAccessService accessService
+            HierarchyAccessService accessService,
+            NotificationService notificationService
     ) {
         this.taskRepository = taskRepository;
         this.clientRepository = clientRepository;
@@ -45,6 +47,7 @@ public class TaskService {
         this.resourceRepository = resourceRepository;
         this.hierarchyNodeService = hierarchyNodeService;
         this.accessService = accessService;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -73,6 +76,9 @@ public class TaskService {
                 parent.getId()
         );
 
+        LocalDateTime now = LocalDateTime.now();
+        TaskPriority priority = request.priority() != null ? request.priority() : TaskPriority.MEDIUM;
+
         Task task = new Task();
         task.setNode(node);
         task.setTitle(request.title().trim());
@@ -81,9 +87,29 @@ public class TaskService {
         task.setCreatedBy(createdBy);
         task.setStartAt(request.startAt());
         task.setDueAt(request.dueAt());
-        task.setPriority(request.priority() != null ? request.priority() : TaskPriority.MEDIUM);
+        task.setPriority(priority);
+        task.setUnlockNotified(request.startAt() == null || !now.isBefore(request.startAt()));
 
-        return mapSingle(taskRepository.save(task), client.getClientName(), false, LocalDateTime.now());
+        Task saved = taskRepository.save(task);
+
+        notificationService.notifyAssignment(
+                assignee.getUser(),
+                createdBy,
+                NotificationType.TASK_ASSIGNED,
+                "Task",
+                saved.getTitle(),
+                "TASK",
+                saved.getId(),
+                null
+        );
+
+        if (priority == TaskPriority.HIGH) {
+            notificationService.notifyTaskPriorityHigh(saved, TaskPriority.MEDIUM);
+        } else if (priority == TaskPriority.URGENT) {
+            notificationService.notifyTaskPriorityUrgent(saved, TaskPriority.MEDIUM);
+        }
+
+        return mapSingle(saved, client.getClientName(), false, now);
     }
 
     @Transactional(readOnly = true)
@@ -198,10 +224,19 @@ public class TaskService {
         assertCanManageTask(task, authentication);
         validateTaskTimes(request.startAt(), request.dueAt());
 
+        LocalDateTime now = LocalDateTime.now();
         task.setTitle(request.title().trim());
         task.setDescription(accessService.trimOrNull(request.description()));
         task.setStartAt(request.startAt());
         task.setDueAt(request.dueAt());
+        task.setUnlockNotified(request.startAt() == null || !now.isBefore(request.startAt()));
+
+        if (request.dueAt() == null || request.dueAt().isAfter(now)) {
+            task.setOverdueEscalated(false);
+            if (task.getStatus() == TaskStatus.OVERDUE) {
+                task.setStatus(TaskStatus.IN_PROGRESS);
+            }
+        }
 
         Task saved = taskRepository.save(task);
 
@@ -216,7 +251,7 @@ public class TaskService {
         }
 
         Client client = accessService.findClientById(saved.getNode().getClientId());
-        return mapSingle(saved, client.getClientName(), false, LocalDateTime.now());
+        return mapSingle(saved, client.getClientName(), false, now);
     }
 
     @Transactional
@@ -244,9 +279,10 @@ public class TaskService {
         }
 
         if (task.getStatus() != TaskStatus.NOT_STARTED
-                && task.getStatus() != TaskStatus.REVISION_REQUIRED) {
+                && task.getStatus() != TaskStatus.REVISION_REQUIRED
+                && task.getStatus() != TaskStatus.OVERDUE) {
             throw new IllegalArgumentException(
-                    "Task can only be started when status is NOT_STARTED or REVISION_REQUIRED"
+                    "Task can only be started when status is NOT_STARTED, REVISION_REQUIRED, or OVERDUE"
             );
         }
 
@@ -264,6 +300,7 @@ public class TaskService {
         Task task = findTaskById(taskId);
         assertCanManageTask(task, authentication);
 
+        TaskStatus prev = task.getStatus();
         TaskStatus next = request.status();
         LocalDateTime now = LocalDateTime.now();
 
@@ -275,9 +312,20 @@ public class TaskService {
             task.setCompletedAt(null);
         }
 
+        if (next != TaskStatus.OVERDUE) {
+            task.setOverdueEscalated(false);
+        }
+
         task.setStatus(next);
-        Client client = accessService.findClientById(task.getNode().getClientId());
-        return mapSingle(taskRepository.save(task), client.getClientName(), false, now);
+        Task saved = taskRepository.save(task);
+
+        if (next == TaskStatus.COMPLETED && prev != TaskStatus.COMPLETED) {
+            User actor = accessService.getAuthenticatedUser(authentication);
+            notificationService.notifyTaskCompleted(saved, actor);
+        }
+
+        Client client = accessService.findClientById(saved.getNode().getClientId());
+        return mapSingle(saved, client.getClientName(), false, now);
     }
 
     @Transactional
@@ -289,9 +337,21 @@ public class TaskService {
         Task task = findTaskById(taskId);
         assertCanManageTask(task, authentication);
 
-        task.setPriority(request.priority());
-        Client client = accessService.findClientById(task.getNode().getClientId());
-        return mapSingle(taskRepository.save(task), client.getClientName(), false, LocalDateTime.now());
+        TaskPriority prev = task.getPriority();
+        TaskPriority next = request.priority();
+        task.setPriority(next);
+        Task saved = taskRepository.save(task);
+
+        if (prev != next) {
+            if (next == TaskPriority.HIGH) {
+                notificationService.notifyTaskPriorityHigh(saved, prev);
+            } else if (next == TaskPriority.URGENT) {
+                notificationService.notifyTaskPriorityUrgent(saved, prev);
+            }
+        }
+
+        Client client = accessService.findClientById(saved.getNode().getClientId());
+        return mapSingle(saved, client.getClientName(), false, LocalDateTime.now());
     }
 
     @Transactional
@@ -308,13 +368,68 @@ public class TaskService {
         }
 
         EmployeeProfile newAssignee = accessService.resolveActiveEmployee(request.assignedToId());
-        if (task.getAssignedTo().getId().equals(newAssignee.getId())) {
-            throw new IllegalArgumentException("This employee is already assigned to the task.");
+        String comment = accessService.trimOrNull(request.comment());
+        boolean sameAssignee = task.getAssignedTo().getId().equals(newAssignee.getId());
+        boolean wasOverdue = task.getStatus() == TaskStatus.OVERDUE || task.isOverdueEscalated();
+
+        if (sameAssignee && comment == null && !wasOverdue && request.newDueAt() == null) {
+            throw new IllegalArgumentException(
+                    "Please select another employee or enter a comment when re-issuing this task."
+            );
+        }
+
+        if (wasOverdue && comment == null) {
+            throw new IllegalArgumentException(
+                    "A comment is required when taking action on an overdue task."
+            );
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        if (request.newDueAt() != null) {
+            validateTaskTimes(task.getStartAt(), request.newDueAt());
+            task.setDueAt(request.newDueAt());
+            List<HierarchyResource> taskResources = resourceRepository.findAllByNodeId(task.getId());
+            if (!taskResources.isEmpty()) {
+                for (HierarchyResource resource : taskResources) {
+                    resource.setExpiryAt(request.newDueAt());
+                }
+                resourceRepository.saveAll(taskResources);
+            }
         }
 
         task.setAssignedTo(newAssignee);
-        Client client = accessService.findClientById(task.getNode().getClientId());
-        return mapSingle(taskRepository.save(task), client.getClientName(), false, LocalDateTime.now());
+        if (comment != null) {
+            task.setAssignmentComment(comment);
+        }
+        if (wasOverdue) {
+            task.setOverdueEscalated(false);
+            task.setStatus(sameAssignee ? TaskStatus.IN_PROGRESS : TaskStatus.NOT_STARTED);
+            if (request.newDueAt() != null && request.newDueAt().isAfter(now)) {
+                task.setPriority(TaskPriority.MEDIUM);
+            }
+        }
+
+        Task saved = taskRepository.save(task);
+        notificationService.resolveActionNotifications(
+                "TASK",
+                saved.getId(),
+                NotificationType.TASK_OVERDUE_ESCALATION
+        );
+
+        User actor = accessService.getAuthenticatedUser(authentication);
+        notificationService.notifyAssignment(
+                newAssignee.getUser(),
+                actor,
+                NotificationType.TASK_ASSIGNED,
+                wasOverdue ? "Overdue Task Re-issued" : "Task",
+                saved.getTitle(),
+                "TASK",
+                saved.getId(),
+                comment
+        );
+
+        Client client = accessService.findClientById(saved.getNode().getClientId());
+        return mapSingle(saved, client.getClientName(), false, now);
     }
 
     public Task findTaskById(Long taskId) {
@@ -328,13 +443,6 @@ public class TaskService {
         return shouldMaskForAssignee(task, currentUserId, profileId, now);
     }
 
-    /**
-     * Visibility matrix:
-     * - Admin: all tasks
-     * - Manager: tasks in same Client/Campaign/Project/Deliverable branch OR tasks of direct/indirect reports OR created/assigned to self
-     * - Team Lead: tasks created by self OR tasks of employees reporting to self OR tasks in managed Project/Deliverable OR assigned to self
-     * - Employee: only tasks assigned to self
-     */
     private boolean canViewTask(
             Task task,
             Long currentUserId,
@@ -475,10 +583,13 @@ public class TaskService {
     }
 
     private boolean isOverdue(Task task, LocalDateTime now) {
-        return task.getDueAt() != null
-                && task.getDueAt().isBefore(now)
-                && task.getStatus() != TaskStatus.COMPLETED
-                && task.getStatus() != TaskStatus.CANCELLED;
+        if (task.getStatus() == TaskStatus.COMPLETED || task.getStatus() == TaskStatus.CANCELLED) {
+            return false;
+        }
+        if (task.getStatus() == TaskStatus.OVERDUE) {
+            return true;
+        }
+        return task.getDueAt() != null && task.getDueAt().isBefore(now);
     }
 
     private TaskResponse mapToResponse(
@@ -499,6 +610,7 @@ public class TaskService {
                 clientName,
                 task.getTitle(),
                 maskDescription ? null : task.getDescription(),
+                maskDescription ? null : task.getAssignmentComment(),
                 task.getAssignedTo().getId(),
                 task.getAssignedTo().getFullName(),
                 task.getCreatedBy().getId(),

@@ -12,6 +12,7 @@ const INITIAL_FORM = {
   phone: '',
   address: '',
   description: '',
+  deadlineDate: '',
   managerId: '',
 };
 
@@ -105,11 +106,13 @@ export default function ClientsPage({ portal = 'admin' }) {
     return clients.filter((c) => {
       if (statusFilter === 'ACTIVE' && !c.active) return false;
       if (statusFilter === 'INACTIVE' && c.active) return false;
+
       if (managerFilter === 'MINE') {
         if (!myProfile || c.managerProfileId !== myProfile.employeeId) return false;
-      } else if (managerFilter !== 'ALL' && c.managerProfileId !== Number(managerFilter)) {
-        return false;
+      } else if (managerFilter !== 'ALL') {
+        if (c.managerProfileId !== Number(managerFilter)) return false;
       }
+
       if (!q) return true;
       return (
         c.clientName.toLowerCase().includes(q) ||
@@ -159,6 +162,7 @@ export default function ClientsPage({ portal = 'admin' }) {
       phone: client.phone || '',
       address: client.address || '',
       description: client.description || '',
+      deadlineDate: client.deadlineDate || '',
       managerId: String(client.managerProfileId),
     });
     setFormError('');
@@ -221,6 +225,7 @@ export default function ClientsPage({ portal = 'admin' }) {
         phone: form.phone.trim() ? form.phone.trim() : null,
         address: form.address.trim() ? form.address.trim() : null,
         description: form.description.trim() ? form.description.trim() : null,
+        deadlineDate: form.deadlineDate || null,
       };
 
       if (formModal.mode === 'create') {
@@ -321,8 +326,8 @@ export default function ClientsPage({ portal = 'admin' }) {
       title="Clients"
       subtitle={
         isAdmin
-          ? 'Manage client workspaces, assigned managers, and active status'
-          : 'Create clients, view workspaces, and manage clients assigned to you'
+          ? 'Manage client workspaces, assigned managers, deadlines, and active status'
+          : 'Create clients, track client deadlines, and manage clients assigned to you'
       }
       actions={
         <button type="button" className="btn-primary" onClick={openCreateModal}>
@@ -422,6 +427,7 @@ export default function ClientsPage({ portal = 'admin' }) {
                   <th>Client</th>
                   <th>Primary Contact</th>
                   <th>Assigned Manager</th>
+                  <th>Deadline</th>
                   <th>Status</th>
                   <th className="col-actions">Actions</th>
                 </tr>
@@ -451,6 +457,7 @@ export default function ClientsPage({ portal = 'admin' }) {
                         <span>{client.managerName}</span>
                         {isMine && <span className="head-tag">You</span>}
                       </td>
+                      <td>{client.deadlineDate || <span className="muted-italic">—</span>}</td>
                       <td>
                         <span className={`status-badge ${client.active ? 'active' : 'inactive'}`}>
                           {client.active ? 'Active' : 'Inactive'}
@@ -590,29 +597,40 @@ export default function ClientsPage({ portal = 'admin' }) {
                     <span className="field-error">{fieldErrors.phone}</span>
                   )}
                 </div>
-              </div>
 
-              {formModal.mode === 'create' && (
                 <div className="form-group">
-                  <label htmlFor="managerId">Assigned Account Manager *</label>
-                  <select
-                    id="managerId"
-                    value={form.managerId}
-                    onChange={(e) => setForm({ ...form, managerId: e.target.value })}
+                  <label htmlFor="clientDeadline">Client / Retainer Deadline</label>
+                  <input
+                    id="clientDeadline"
+                    type="date"
+                    value={form.deadlineDate}
+                    onChange={(e) => setForm({ ...form, deadlineDate: e.target.value })}
                     disabled={saving}
-                  >
-                    <option value="">— Select Manager —</option>
-                    {managers.map((m) => (
-                      <option key={m.employeeId} value={m.employeeId}>
-                        {m.fullName} ({m.employeeCode}) — {m.designation}
-                      </option>
-                    ))}
-                  </select>
-                  {fieldErrors.managerId && (
-                    <span className="field-error">{fieldErrors.managerId}</span>
-                  )}
+                  />
                 </div>
-              )}
+
+                {formModal.mode === 'create' && (
+                  <div className="form-group">
+                    <label htmlFor="managerId">Assigned Account Manager *</label>
+                    <select
+                      id="managerId"
+                      value={form.managerId}
+                      onChange={(e) => setForm({ ...form, managerId: e.target.value })}
+                      disabled={saving}
+                    >
+                      <option value="">— Select Manager —</option>
+                      {managers.map((m) => (
+                        <option key={m.employeeId} value={m.employeeId}>
+                          {m.fullName} ({m.employeeCode}) — {m.designation}
+                        </option>
+                      ))}
+                    </select>
+                    {fieldErrors.managerId && (
+                      <span className="field-error">{fieldErrors.managerId}</span>
+                    )}
+                  </div>
+                )}
+              </div>
 
               <div className="form-group">
                 <label htmlFor="clientAddress">Address</label>
@@ -749,6 +767,10 @@ export default function ClientsPage({ portal = 'admin' }) {
                 <div>
                   <span className="detail-label">Assigned Manager</span>
                   <div>{detailModal.client.managerName}</div>
+                </div>
+                <div>
+                  <span className="detail-label">Client Deadline</span>
+                  <div>{detailModal.client.deadlineDate || '—'}</div>
                 </div>
                 <div>
                   <span className="detail-label">Created By</span>

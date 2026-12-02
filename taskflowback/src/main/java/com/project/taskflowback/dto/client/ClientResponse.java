@@ -1,5 +1,6 @@
 package com.project.taskflowback.dto.client;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 public record ClientResponse(
@@ -11,6 +12,7 @@ public record ClientResponse(
         String phone,
         String address,
         String description,
+        LocalDate deadlineDate,
 
         Long managerProfileId,
         String managerName,

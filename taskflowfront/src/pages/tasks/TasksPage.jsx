@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { useAuth } from '../../context/AuthContext';
 import { campaignService } from '../../services/campaignService';
@@ -17,6 +18,7 @@ const TASK_STATUSES = [
   'IN_PROGRESS',
   'IN_REVIEW',
   'REVISION_REQUIRED',
+  'OVERDUE',
   'COMPLETED',
   'CANCELLED',
 ];
@@ -28,6 +30,11 @@ const SUBMISSION_TYPES = ['PDF', 'IMAGE', 'DOCUMENT', 'OTHER'];
 
 function formatEnum(val) {
   return (val || '').replace(/_/g, ' ');
+}
+
+function formatPriorityLabel(val) {
+  if (val === 'MEDIUM') return 'MEDIUM (Normal)';
+  return val;
 }
 
 function formatDateTime(iso) {
@@ -69,6 +76,7 @@ function statusTone(status) {
     case 'IN_REVIEW':
       return 'tone-amber';
     case 'REVISION_REQUIRED':
+    case 'OVERDUE':
     case 'CANCELLED':
       return 'tone-red';
     default:
@@ -78,6 +86,9 @@ function statusTone(status) {
 
 export default function TasksPage({ portal = 'admin' }) {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const handledTaskParamRef = useRef(null);
+
   const isAdmin = portal === 'admin' || user?.roles?.includes('ROLE_ADMIN');
   const isEmployeePortal = portal === 'employee';
   const canCreateTasks =
@@ -126,6 +137,11 @@ export default function TasksPage({ portal = 'admin' }) {
     status: '',
     priority: '',
     assignedToId: '',
+  });
+  const [reassignForm, setReassignForm] = useState({
+    assignedToId: '',
+    comment: '',
+    newDueAt: '',
   });
   const [drawerError, setDrawerError] = useState('');
   const [drawerSaving, setDrawerSaving] = useState(false);
@@ -301,6 +317,64 @@ export default function TasksPage({ portal = 'admin' }) {
     }
   }, []);
 
+  const syncDrawerState = useCallback((task) => {
+    setDrawer({ open: true, task, tab: 'overview' });
+    setDrawerForm({
+      title: task.title,
+      description: task.description || '',
+      startAt: toDatetimeInput(task.startAt),
+      dueAt: toDatetimeInput(task.dueAt),
+      status: task.status,
+      priority: task.priority,
+      assignedToId: String(task.assignedToProfileId),
+    });
+    setReassignForm({
+      assignedToId: String(task.assignedToProfileId),
+      comment: '',
+      newDueAt: toDatetimeInput(task.dueAt),
+    });
+  }, []);
+
+  const openTaskDrawer = useCallback(
+    async (task) => {
+      setDrawerError('');
+      let activeTask = task;
+      try {
+        const fresh = await taskService.getById(task.id);
+        if (fresh) {
+          activeTask = fresh;
+          setTasks((prev) => prev.map((t) => (t.id === fresh.id ? fresh : t)));
+        }
+      } catch {
+        // Keep masked task summary when still locked for assignee
+      }
+      syncDrawerState(activeTask);
+      await loadDrawerExtras(activeTask);
+    },
+    [syncDrawerState, loadDrawerExtras]
+  );
+
+  // Open task drawer automatically when navigated with ?taskId=<id>
+  useEffect(() => {
+    const paramId = searchParams.get('taskId');
+    if (!paramId || loading || handledTaskParamRef.current === paramId) return;
+    handledTaskParamRef.current = paramId;
+
+    const match = tasks.find((t) => String(t.id) === String(paramId));
+    if (match) {
+      openTaskDrawer(match);
+      setSearchParams({}, { replace: true });
+    } else {
+      taskService
+        .getById(paramId)
+        .then((fresh) => {
+          if (fresh) openTaskDrawer(fresh);
+        })
+        .catch(() => {})
+        .finally(() => setSearchParams({}, { replace: true }));
+    }
+  }, [searchParams, setSearchParams, loading, tasks, openTaskDrawer]);
+
   // Automatically refresh locked tasks and resources right when their unlock time arrives
   useEffect(() => {
     const nowMs = Date.now();
@@ -384,7 +458,9 @@ export default function TasksPage({ portal = 'admin' }) {
     const inProgress = filteredTasks.filter(
       (t) => t.status === 'IN_PROGRESS' || t.status === 'IN_REVIEW'
     ).length;
-    const overdueCount = filteredTasks.filter((t) => t.overdue).length;
+    const overdueCount = filteredTasks.filter(
+      (t) => t.overdue || t.status === 'OVERDUE'
+    ).length;
     const completed = filteredTasks.filter((t) => t.status === 'COMPLETED').length;
     return { total, lockedCount, inProgress, overdueCount, completed };
   }, [filteredTasks]);
@@ -443,31 +519,6 @@ export default function TasksPage({ portal = 'admin' }) {
     }
   };
 
-  const openTaskDrawer = async (task) => {
-    setDrawerError('');
-    let activeTask = task;
-    try {
-      const fresh = await taskService.getById(task.id);
-      if (fresh) {
-        activeTask = fresh;
-        setTasks((prev) => prev.map((t) => (t.id === fresh.id ? fresh : t)));
-      }
-    } catch {
-      // Keep masked task summary when still locked for assignee
-    }
-    setDrawer({ open: true, task: activeTask, tab: 'overview' });
-    setDrawerForm({
-      title: activeTask.title,
-      description: activeTask.description || '',
-      startAt: toDatetimeInput(activeTask.startAt),
-      dueAt: toDatetimeInput(activeTask.dueAt),
-      status: activeTask.status,
-      priority: activeTask.priority,
-      assignedToId: String(activeTask.assignedToProfileId),
-    });
-    await loadDrawerExtras(activeTask);
-  };
-
   const isAssigneeLockedView = useMemo(() => {
     if (!drawer.task) return false;
     if (isAdmin) return false;
@@ -513,7 +564,7 @@ export default function TasksPage({ portal = 'admin' }) {
         startAt: toLocalDateTimePayload(drawerForm.startAt),
         dueAt: toLocalDateTimePayload(drawerForm.dueAt),
       });
-      setDrawer((prev) => ({ ...prev, task: updated }));
+      syncDrawerState(updated);
       setBanner(`Updated "${updated.title}".`);
       await loadTasksAndRefs();
       await loadDrawerExtras(updated);
@@ -529,8 +580,7 @@ export default function TasksPage({ portal = 'admin' }) {
     setDrawerSaving(true);
     try {
       const updated = await taskService.updateStatus(drawer.task.id, nextStatus);
-      setDrawerForm((prev) => ({ ...prev, status: updated.status }));
-      setDrawer((prev) => ({ ...prev, task: updated }));
+      syncDrawerState(updated);
       await loadTasksAndRefs();
     } catch (err) {
       setDrawerError(err.message || 'Could not update status');
@@ -544,8 +594,7 @@ export default function TasksPage({ portal = 'admin' }) {
     setDrawerSaving(true);
     try {
       const updated = await taskService.updatePriority(drawer.task.id, nextPriority);
-      setDrawerForm((prev) => ({ ...prev, priority: updated.priority }));
-      setDrawer((prev) => ({ ...prev, task: updated }));
+      syncDrawerState(updated);
       await loadTasksAndRefs();
     } catch (err) {
       setDrawerError(err.message || 'Could not update priority');
@@ -554,18 +603,34 @@ export default function TasksPage({ portal = 'admin' }) {
     }
   };
 
-  const handleReassign = async (nextAssigneeId) => {
+  const handleReassignWithComment = async (e) => {
+    e.preventDefault();
     setDrawerError('');
+
+    if (!reassignForm.assignedToId) {
+      setDrawerError('Please select a Team Lead or Employee.');
+      return;
+    }
+    const isTaskOverdue =
+      drawer.task.overdue || drawer.task.status === 'OVERDUE';
+    if (isTaskOverdue && !reassignForm.comment.trim()) {
+      setDrawerError(
+        'Please enter a comment when reassigning or re-issuing an overdue task.'
+      );
+      return;
+    }
+
     setDrawerSaving(true);
     try {
-      const updated = await taskService.reassign(drawer.task.id, Number(nextAssigneeId));
-      setDrawerForm((prev) => ({
-        ...prev,
-        assignedToId: String(updated.assignedToProfileId),
-      }));
-      setDrawer((prev) => ({ ...prev, task: updated }));
+      const updated = await taskService.reassign(drawer.task.id, {
+        assignedToId: Number(reassignForm.assignedToId),
+        comment: reassignForm.comment.trim() || null,
+        newDueAt: toLocalDateTimePayload(reassignForm.newDueAt),
+      });
+      syncDrawerState(updated);
       setBanner(`Reassigned "${updated.title}" to ${updated.assignedToName}.`);
       await loadTasksAndRefs();
+      await loadDrawerExtras(updated);
     } catch (err) {
       setDrawerError(err.message || 'Could not reassign task');
     } finally {
@@ -578,8 +643,7 @@ export default function TasksPage({ portal = 'admin' }) {
     setDrawerSaving(true);
     try {
       const updated = await taskService.start(drawer.task.id);
-      setDrawerForm((prev) => ({ ...prev, status: updated.status }));
-      setDrawer((prev) => ({ ...prev, task: updated }));
+      syncDrawerState(updated);
       setBanner(`Started "${updated.title}".`);
       await loadTasksAndRefs();
     } catch (err) {
@@ -669,8 +733,7 @@ export default function TasksPage({ portal = 'admin' }) {
       setBanner('Work submitted for review.');
       await loadTasksAndRefs();
       const freshTask = await taskService.getById(drawer.task.id).catch(() => drawer.task);
-      setDrawer((prev) => ({ ...prev, task: freshTask }));
-      setDrawerForm((prev) => ({ ...prev, status: freshTask.status }));
+      syncDrawerState(freshTask);
       await loadDrawerExtras(freshTask);
     } catch (err) {
       setDrawerError(err.message || 'Submission failed');
@@ -697,8 +760,7 @@ export default function TasksPage({ portal = 'admin' }) {
       );
       await loadTasksAndRefs();
       const freshTask = await taskService.getById(drawer.task.id).catch(() => drawer.task);
-      setDrawer((prev) => ({ ...prev, task: freshTask }));
-      setDrawerForm((prev) => ({ ...prev, status: freshTask.status }));
+      syncDrawerState(freshTask);
       await loadDrawerExtras(freshTask);
     } catch (err) {
       setDrawerError(err.message || 'Review failed');
@@ -841,7 +903,7 @@ export default function TasksPage({ portal = 'admin' }) {
               <option value="ALL">All Priorities</option>
               {TASK_PRIORITIES.map((p) => (
                 <option key={p} value={p}>
-                  {p}
+                  {formatPriorityLabel(p)}
                 </option>
               ))}
             </select>
@@ -882,7 +944,9 @@ export default function TasksPage({ portal = 'admin' }) {
                       <div className="task-title-line">
                         <strong>{t.title}</strong>
                         {t.locked && <span className="lock-pill">Locked</span>}
-                        {t.overdue && <span className="overdue-pill">Overdue</span>}
+                        {(t.overdue || t.status === 'OVERDUE') && (
+                          <span className="overdue-pill">Overdue</span>
+                        )}
                       </div>
                       <div className="emp-secondary">
                         {t.clientName} · {t.parentType}
@@ -894,9 +958,7 @@ export default function TasksPage({ portal = 'admin' }) {
                       <div className="emp-secondary">@{t.createdByUsername}</div>
                     </td>
                     <td>
-                      <span className={`prio-pill prio-${t.priority.toLowerCase()}`}>
-                        {t.priority}
-                      </span>
+                      <span className="parent-chip">{formatPriorityLabel(t.priority)}</span>
                     </td>
                     <td>
                       <span className={`ws-status ${statusTone(t.status)}`}>
@@ -905,11 +967,9 @@ export default function TasksPage({ portal = 'admin' }) {
                     </td>
                     <td>
                       <div className="emp-secondary">
-                        Unlock: {formatDateTime(t.startAt)}
+                        Unlock: {t.startAt ? formatDateTime(t.startAt) : 'Immediate'}
                       </div>
-                      <div className="emp-secondary">
-                        Due: {formatDateTime(t.dueAt)}
-                      </div>
+                      <div className="emp-secondary">Due: {formatDateTime(t.dueAt)}</div>
                     </td>
                     <td className="col-actions">
                       <button
@@ -917,7 +977,7 @@ export default function TasksPage({ portal = 'admin' }) {
                         className="btn-sm"
                         onClick={() => openTaskDrawer(t)}
                       >
-                        {t.locked && isEmployeePortal ? 'Locked' : 'Open'}
+                        {t.locked && isEmployeePortal ? 'Status' : 'Open'}
                       </button>
                     </td>
                   </tr>
@@ -930,13 +990,10 @@ export default function TasksPage({ portal = 'admin' }) {
 
       {/* CREATE TASK MODAL */}
       {createOpen && (
-        <div
-          className="modal-backdrop"
-          onClick={() => !creating && setCreateOpen(false)}
-        >
+        <div className="modal-backdrop" onClick={() => !creating && setCreateOpen(false)}>
           <div className="modal-card modal-wide" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <h3>Create Task</h3>
+            <div className="modal-header">
+              <h2>Create & Assign Task</h2>
               <button
                 type="button"
                 className="modal-close"
@@ -946,11 +1003,15 @@ export default function TasksPage({ portal = 'admin' }) {
               </button>
             </div>
 
-            {createError && <div className="alert error">{createError}</div>}
-
             <form onSubmit={handleCreateTask} className="modal-form">
+              {createError && (
+                <div className="alert error" role="alert">
+                  <span>{createError}</span>
+                </div>
+              )}
+
               <div className="form-group">
-                <label htmlFor="taskParent">Parent (Client / Campaign / Project / Deliverable) *</label>
+                <label htmlFor="taskParent">Under Client / Campaign / Project / Deliverable *</label>
                 <select
                   id="taskParent"
                   value={createForm.parentNodeId}
@@ -959,7 +1020,7 @@ export default function TasksPage({ portal = 'admin' }) {
                   }
                   disabled={creating}
                 >
-                  <option value="">— Select Parent —</option>
+                  <option value="">— Select parent —</option>
                   {parentOptions.map((opt) => (
                     <option key={opt.id} value={opt.id}>
                       {opt.label}
@@ -1031,7 +1092,7 @@ export default function TasksPage({ portal = 'admin' }) {
               </div>
 
               <div className="form-group">
-                <label htmlFor="taskPriority">Priority</label>
+                <label htmlFor="taskPriority">Starting Priority</label>
                 <select
                   id="taskPriority"
                   value={createForm.priority}
@@ -1042,18 +1103,18 @@ export default function TasksPage({ portal = 'admin' }) {
                 >
                   {TASK_PRIORITIES.map((p) => (
                     <option key={p} value={p}>
-                      {p}
+                      {formatPriorityLabel(p)}
                     </option>
                   ))}
                 </select>
               </div>
 
               <div className="form-group">
-                <label htmlFor="taskDesc">Instructions / Description</label>
+                <label htmlFor="taskDesc">Instructions (Locked until Unlock Time if set)</label>
                 <textarea
                   id="taskDesc"
                   rows={3}
-                  placeholder="Instructions are hidden from the assignee until the task unlocks"
+                  placeholder="Instructions hidden from assignee until unlock time..."
                   value={createForm.description}
                   onChange={(e) =>
                     setCreateForm({ ...createForm, description: e.target.value })
@@ -1117,7 +1178,7 @@ export default function TasksPage({ portal = 'admin' }) {
                 <div className="drawer-locked-meta">
                   <span>Assigned by: {drawer.task.assignedByName || drawer.task.createdByUsername}</span>
                   <span>Status: {formatEnum(drawer.task.status)}</span>
-                  <span>Priority: {drawer.task.priority}</span>
+                  <span>Priority: {formatPriorityLabel(drawer.task.priority)}</span>
                   {drawer.task.dueAt && <span>Due: {formatDateTime(drawer.task.dueAt)}</span>}
                 </div>
                 <div style={{ marginTop: 14 }}>
@@ -1176,36 +1237,23 @@ export default function TasksPage({ portal = 'admin' }) {
                         >
                           {TASK_PRIORITIES.map((p) => (
                             <option key={p} value={p}>
-                              {p}
+                              {formatPriorityLabel(p)}
                             </option>
                           ))}
                         </select>
                       </div>
-
-                      {canManageSelectedTask && (
-                        <div className="form-group">
-                          <label>Assignee</label>
-                          <select
-                            value={drawerForm.assignedToId}
-                            disabled={drawerSaving}
-                            onChange={(e) => handleReassign(e.target.value)}
-                          >
-                            {!assignableEmployees.some(
-                              (emp) => emp.employeeId === drawer.task.assignedToProfileId
-                            ) && (
-                              <option value={drawer.task.assignedToProfileId}>
-                                {drawer.task.assignedToName} (Current)
-                              </option>
-                            )}
-                            {assignableEmployees.map((emp) => (
-                              <option key={emp.employeeId} value={emp.employeeId}>
-                                {formatOptionWithRole(emp, { includeDesignation: false })}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
                     </div>
+
+                    {drawer.task.assignmentComment && (
+                      <div className="sub-panel" style={{ marginBottom: 14 }}>
+                        <div className="emp-secondary" style={{ marginBottom: 4 }}>
+                          Assignment / Escalation Comment
+                        </div>
+                        <div style={{ color: '#f8fafc', fontSize: 13.5 }}>
+                          {drawer.task.assignmentComment}
+                        </div>
+                      </div>
+                    )}
 
                     {isMyAssignedTask &&
                       (drawer.task.status === 'NOT_STARTED' ||
@@ -1279,6 +1327,96 @@ export default function TasksPage({ portal = 'admin' }) {
                         </div>
                       )}
                     </form>
+
+                    {canManageSelectedTask &&
+                      drawer.task.status !== 'COMPLETED' &&
+                      drawer.task.status !== 'CANCELLED' && (
+                        <form
+                          onSubmit={handleReassignWithComment}
+                          className="modal-form sub-panel"
+                          style={{ marginTop: 18 }}
+                        >
+                          <h4 style={{ margin: 0 }}>
+                            {drawer.task.overdue || drawer.task.status === 'OVERDUE'
+                              ? 'Overdue Action — Reassign / Re-issue Task'
+                              : 'Reassign / Re-issue Task'}
+                          </h4>
+                          <div className="form-grid-2">
+                            <div className="form-group">
+                              <label>Assignee</label>
+                              <select
+                                value={reassignForm.assignedToId}
+                                disabled={drawerSaving}
+                                onChange={(e) =>
+                                  setReassignForm({
+                                    ...reassignForm,
+                                    assignedToId: e.target.value,
+                                  })
+                                }
+                              >
+                                {!assignableEmployees.some(
+                                  (emp) => emp.employeeId === drawer.task.assignedToProfileId
+                                ) && (
+                                  <option value={drawer.task.assignedToProfileId}>
+                                    {drawer.task.assignedToName} (Current)
+                                  </option>
+                                )}
+                                {assignableEmployees.map((emp) => (
+                                  <option key={emp.employeeId} value={emp.employeeId}>
+                                    {formatOptionWithRole(emp, { includeDesignation: false })}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="form-group">
+                              <label>Extend Due Date (Optional)</label>
+                              <input
+                                type="datetime-local"
+                                value={reassignForm.newDueAt}
+                                disabled={drawerSaving}
+                                onChange={(e) =>
+                                  setReassignForm({
+                                    ...reassignForm,
+                                    newDueAt: e.target.value,
+                                  })
+                                }
+                              />
+                            </div>
+                          </div>
+
+                          <div className="form-group">
+                            <label>
+                              Comment
+                              {drawer.task.overdue || drawer.task.status === 'OVERDUE'
+                                ? ' *'
+                                : ' (Optional)'}
+                            </label>
+                            <textarea
+                              rows={2}
+                              placeholder="Add reassignment instructions or overdue action note..."
+                              value={reassignForm.comment}
+                              disabled={drawerSaving}
+                              onChange={(e) =>
+                                setReassignForm({
+                                  ...reassignForm,
+                                  comment: e.target.value,
+                                })
+                              }
+                            />
+                          </div>
+
+                          <div className="modal-actions">
+                            <button
+                              type="submit"
+                              className="btn-secondary"
+                              disabled={drawerSaving}
+                            >
+                              {drawerSaving ? 'Updating...' : 'Confirm Reassignment'}
+                            </button>
+                          </div>
+                        </form>
+                      )}
                   </>
                 )}
 
@@ -1497,7 +1635,15 @@ export default function TasksPage({ portal = 'admin' }) {
                           <div key={sub.id} className="resource-card">
                             <div className="resource-card-top">
                               <strong>Submission #{sub.submissionNumber}</strong>
-                              <span className={`ws-status ${statusTone(sub.reviewStatus === 'APPROVED' ? 'COMPLETED' : sub.reviewStatus === 'REVISION_REQUIRED' ? 'REVISION_REQUIRED' : 'IN_REVIEW')}`}>
+                              <span
+                                className={`ws-status ${statusTone(
+                                  sub.reviewStatus === 'APPROVED'
+                                    ? 'COMPLETED'
+                                    : sub.reviewStatus === 'REVISION_REQUIRED'
+                                      ? 'REVISION_REQUIRED'
+                                      : 'IN_REVIEW'
+                                )}`}
+                              >
                                 {formatEnum(sub.reviewStatus)}
                               </span>
                             </div>
@@ -1514,12 +1660,14 @@ export default function TasksPage({ portal = 'admin' }) {
                                   href={toSafeHref(sr.resourceUrl)}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="link-btn"
+                                  className="btn-sm"
+                                  style={{ textDecoration: 'none' }}
                                 >
                                   {sr.resourceName} ({sr.resourceType})
                                 </a>
                               ))}
                             </div>
+
                             {sub.reviewComment && (
                               <div className="review-box">
                                 <strong>Review ({sub.reviewedByName}):</strong> {sub.reviewComment}
@@ -1533,16 +1681,16 @@ export default function TasksPage({ portal = 'admin' }) {
                                   placeholder="Review comment (required for revision)"
                                   value={reviewComments[sub.id] || ''}
                                   onChange={(e) =>
-                                    setReviewComments((prev) => ({
-                                      ...prev,
+                                    setReviewComments({
+                                      ...reviewComments,
                                       [sub.id]: e.target.value,
-                                    }))
+                                    })
                                   }
                                 />
-                                <div className="action-row">
+                                <div style={{ display: 'flex', gap: 8 }}>
                                   <button
                                     type="button"
-                                    className="btn-sm btn-ok"
+                                    className="btn-sm"
                                     disabled={reviewingId === sub.id}
                                     onClick={() => handleReviewSubmission(sub.id, 'APPROVED')}
                                   >
@@ -1550,7 +1698,7 @@ export default function TasksPage({ portal = 'admin' }) {
                                   </button>
                                   <button
                                     type="button"
-                                    className="btn-sm btn-warn"
+                                    className="btn-sm danger"
                                     disabled={reviewingId === sub.id}
                                     onClick={() =>
                                       handleReviewSubmission(sub.id, 'REVISION_REQUIRED')

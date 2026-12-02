@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Set;
 
 @Repository
 public interface TaskRepository extends JpaRepository<Task, Long> {
@@ -47,6 +48,19 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
             @Param("employeeId") Long employeeId,
             @Param("status") TaskStatus status,
             @Param("priority") TaskPriority priority
+    );
+
+    @Query("""
+            select t from Task t
+            join fetch t.node n
+            join fetch n.parent
+            join fetch t.assignedTo a
+            join fetch a.user
+            join fetch t.createdBy
+            where t.status not in :terminalStatuses
+            """)
+    List<Task> findActiveTasksForScheduler(
+            @Param("terminalStatuses") Set<TaskStatus> terminalStatuses
     );
 
     List<Task> findByAssignedTo_Id(Long employeeId);

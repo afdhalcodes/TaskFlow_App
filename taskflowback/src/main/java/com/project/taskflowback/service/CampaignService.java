@@ -27,6 +27,7 @@ public class CampaignService {
     private final EmployeeProfileRepository employeeProfileRepository;
     private final HierarchyNodeService hierarchyNodeService;
     private final HierarchyAccessService accessService;
+    private final NotificationService notificationService;
 
     public CampaignService(
             CampaignRepository campaignRepository,
@@ -36,7 +37,8 @@ public class CampaignService {
             TaskRepository taskRepository,
             EmployeeProfileRepository employeeProfileRepository,
             HierarchyNodeService hierarchyNodeService,
-            HierarchyAccessService accessService
+            HierarchyAccessService accessService,
+            NotificationService notificationService
     ) {
         this.campaignRepository = campaignRepository;
         this.clientRepository = clientRepository;
@@ -46,6 +48,7 @@ public class CampaignService {
         this.employeeProfileRepository = employeeProfileRepository;
         this.hierarchyNodeService = hierarchyNodeService;
         this.accessService = accessService;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -91,7 +94,20 @@ public class CampaignService {
         campaign.setManager(manager);
         campaign.setCreatedBy(createdBy);
 
-        return mapToResponse(campaignRepository.save(campaign), client.getClientName());
+        Campaign saved = campaignRepository.save(campaign);
+
+        notificationService.notifyAssignment(
+                manager.getUser(),
+                createdBy,
+                NotificationType.CAMPAIGN_ASSIGNED,
+                "Campaign",
+                saved.getName(),
+                "CAMPAIGN",
+                saved.getId(),
+                null
+        );
+
+        return mapToResponse(saved, client.getClientName());
     }
 
     @Transactional(readOnly = true)
@@ -108,7 +124,7 @@ public class CampaignService {
         if (accessService.isAdmin(authentication)) {
             visible = all;
         } else {
-            Set<Long> visibleIds = collectVisibleCampaignIds(clientId, authentication);
+            Set<Long> visibleIds = collectVisibleCampaignIds(all, clientId, authentication);
             visible = all.stream()
                     .filter(c -> visibleIds.contains(c.getId()))
                     .toList();
@@ -142,7 +158,7 @@ public class CampaignService {
         Client client = accessService.findClientById(campaign.getNode().getClientId());
 
         if (!accessService.isAdmin(authentication)) {
-            Set<Long> visibleIds = collectVisibleCampaignIds(null, authentication);
+            Set<Long> visibleIds = collectVisibleCampaignIds(List.of(campaign), null, authentication);
             if (!visibleIds.contains(campaign.getId())) {
                 throw new AccessDeniedException(
                         "You do not have permission to view this campaign"
@@ -162,7 +178,7 @@ public class CampaignService {
         Campaign campaign = findCampaignById(campaignId);
         Client client = accessService.findClientById(campaign.getNode().getClientId());
 
-        assertCanManageClient(client, authentication);
+        assertCanEditCampaign(campaign, client, authentication);
         validateDates(request.startDate(), request.endDate());
 
         String name = request.name().trim();
@@ -194,11 +210,31 @@ public class CampaignService {
         Campaign campaign = findCampaignById(campaignId);
         Client client = accessService.findClientById(campaign.getNode().getClientId());
 
-        accessService.assertCanManageBranch(campaign.getNode(), authentication);
+        if (!isCreator(campaign, authentication)) {
+            accessService.assertCanManageBranch(campaign.getNode(), authentication);
+        }
 
+        CampaignStatus prev = campaign.getStatus();
         campaign.setStatus(request.status());
+        Campaign saved = campaignRepository.save(campaign);
 
-        return mapToResponse(campaignRepository.save(campaign), client.getClientName());
+        if (prev != request.status()
+                && (request.status() == CampaignStatus.ON_HOLD
+                || request.status() == CampaignStatus.COMPLETED
+                || request.status() == CampaignStatus.CANCELLED)) {
+            User actor = accessService.getAuthenticatedUser(authentication);
+            notificationService.notifyNodeStatusChange(
+                    saved.getManager().getUser(),
+                    actor,
+                    "Campaign",
+                    saved.getName(),
+                    request.status().name(),
+                    "CAMPAIGN",
+                    saved.getId()
+            );
+        }
+
+        return mapToResponse(saved, client.getClientName());
     }
 
     @Transactional
@@ -210,7 +246,7 @@ public class CampaignService {
         Campaign campaign = findCampaignById(campaignId);
         Client client = accessService.findClientById(campaign.getNode().getClientId());
 
-        assertCanManageClient(client, authentication);
+        assertCanEditCampaign(campaign, client, authentication);
 
         EmployeeProfile newManager = resolveCampaignManager(request.managerProfileId());
 
@@ -221,13 +257,28 @@ public class CampaignService {
         }
 
         campaign.setManager(newManager);
+        Campaign saved = campaignRepository.save(campaign);
 
-        return mapToResponse(campaignRepository.save(campaign), client.getClientName());
+        User actor = accessService.getAuthenticatedUser(authentication);
+        notificationService.notifyAssignment(
+                newManager.getUser(),
+                actor,
+                NotificationType.CAMPAIGN_ASSIGNED,
+                "Campaign",
+                saved.getName(),
+                "CAMPAIGN",
+                saved.getId(),
+                null
+        );
+
+        return mapToResponse(saved, client.getClientName());
     }
 
-    // HELPER METHODS
-
-    private Set<Long> collectVisibleCampaignIds(Long clientId, Authentication authentication) {
+    private Set<Long> collectVisibleCampaignIds(
+            List<Campaign> allCampaigns,
+            Long clientId,
+            Authentication authentication
+    ) {
         Long profileId = accessService.getCurrentProfile(authentication).getId();
         Long currentUserId = accessService.getPrincipal(authentication).getId();
         Set<RoleName> roles = accessService.getUserRoles(authentication);
@@ -236,7 +287,12 @@ public class CampaignService {
 
         Set<Long> visibleIds = new HashSet<>();
 
-        // 1. Campaigns from tasks assigned to the user (or visible to Manager/Team Lead)
+        for (Campaign c : allCampaigns) {
+            if (c.getCreatedBy().getId().equals(currentUserId)) {
+                visibleIds.add(c.getId());
+            }
+        }
+
         List<Task> tasks = isManagerOrLead
                 ? taskRepository.findAllFiltered(null, clientId, null, null)
                 : taskRepository.findByAssignedTo_Id(profileId);
@@ -259,21 +315,20 @@ public class CampaignService {
             return visibleIds;
         }
 
-        // 2. Campaigns directly managed or under Clients managed by the user
         for (Campaign c : campaignRepository.findVisibleTo(profileId, clientId)) {
             visibleIds.add(c.getId());
         }
 
-        // 3. Parent campaigns of Projects managed by the user
         for (Project p : projectRepository.findAllForAdmin(clientId)) {
-            if (p.getManager().getId().equals(profileId)) {
+            if (p.getManager().getId().equals(profileId)
+                    || p.getCreatedBy().getId().equals(currentUserId)) {
                 visibleIds.addAll(accessService.collectAncestorIdsIncludingSelf(p.getNode()));
             }
         }
 
-        // 4. Parent campaigns of Deliverables managed by the user
         for (Deliverable d : deliverableRepository.findAllForAdmin(null, clientId)) {
-            if (d.getManager().getId().equals(profileId)) {
+            if (d.getManager().getId().equals(profileId)
+                    || d.getCreatedBy().getId().equals(currentUserId)) {
                 visibleIds.addAll(accessService.collectAncestorIdsIncludingSelf(d.getNode()));
             }
         }
@@ -286,6 +341,22 @@ public class CampaignService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Campaign not found with ID: " + campaignId
                 ));
+    }
+
+    private boolean isCreator(Campaign campaign, Authentication authentication) {
+        Long currentUserId = accessService.getPrincipal(authentication).getId();
+        return campaign.getCreatedBy().getId().equals(currentUserId);
+    }
+
+    private void assertCanEditCampaign(
+            Campaign campaign,
+            Client client,
+            Authentication authentication
+    ) {
+        if (accessService.isAdmin(authentication) || isCreator(campaign, authentication)) {
+            return;
+        }
+        assertCanManageClient(client, authentication);
     }
 
     private void assertCanManageClient(Client client, Authentication authentication) {

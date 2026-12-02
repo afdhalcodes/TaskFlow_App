@@ -3,6 +3,7 @@ package com.project.taskflowback.model;
 import com.project.taskflowback.model.security.User;
 import jakarta.persistence.*;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
@@ -43,6 +44,9 @@ public class Client {
 
     @Column(length = 1000)
     private String description;
+
+    @Column(name = "deadline_date")
+    private LocalDate deadlineDate;
 
     // Manager responsible for managing this client.
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -138,6 +142,14 @@ public class Client {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public LocalDate getDeadlineDate() {
+        return deadlineDate;
+    }
+
+    public void setDeadlineDate(LocalDate deadlineDate) {
+        this.deadlineDate = deadlineDate;
     }
 
     public EmployeeProfile getManager() {

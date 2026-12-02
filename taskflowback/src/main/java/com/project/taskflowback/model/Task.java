@@ -58,6 +58,15 @@ public class Task {
     @Column(nullable = false, length = 30)
     private TaskStatus status = TaskStatus.NOT_STARTED;
 
+    @Column(name = "assignment_comment", length = 1000)
+    private String assignmentComment;
+
+    @Column(name = "overdue_escalated", nullable = false)
+    private boolean overdueEscalated = false;
+
+    @Column(name = "unlock_notified", nullable = false)
+    private boolean unlockNotified = false;
+
     @Column(name = "completed_at")
     private LocalDateTime completedAt;
 
@@ -110,6 +119,15 @@ public class Task {
 
     public TaskStatus getStatus() { return status; }
     public void setStatus(TaskStatus status) { this.status = status; }
+
+    public String getAssignmentComment() { return assignmentComment; }
+    public void setAssignmentComment(String assignmentComment) { this.assignmentComment = assignmentComment; }
+
+    public boolean isOverdueEscalated() { return overdueEscalated; }
+    public void setOverdueEscalated(boolean overdueEscalated) { this.overdueEscalated = overdueEscalated; }
+
+    public boolean isUnlockNotified() { return unlockNotified; }
+    public void setUnlockNotified(boolean unlockNotified) { this.unlockNotified = unlockNotified; }
 
     public LocalDateTime getCompletedAt() { return completedAt; }
     public void setCompletedAt(LocalDateTime completedAt) { this.completedAt = completedAt; }

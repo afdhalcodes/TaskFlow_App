@@ -17,14 +17,14 @@ export function getHomePathForUser(user) {
 
   switch (getPrimaryRole(user.roles)) {
     case 'ROLE_ADMIN':
-      return '/admin/dashboard';
+      return '/admin/workspace';
     case 'ROLE_MANAGER':
-      return '/manager/dashboard';
+      return '/manager/workspace';
     case 'ROLE_TEAM_LEAD':
-      return '/lead/dashboard';
+      return '/lead/workspace';
     case 'ROLE_EMPLOYEE':
     default:
-      return '/employee/dashboard';
+      return '/employee/workspace';
   }
 }
 
@@ -32,7 +32,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-    const refreshUser = useCallback(async () => {
+  const refreshUser = useCallback(async () => {
     try {
       const session = await authService.getSession();
       const current = session?.authenticated ? session.user : null;
@@ -90,16 +90,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{
-        user,
-        loading,
-        isAuthenticated: Boolean(user),
-        isAdmin: Boolean(user?.roles?.includes('ROLE_ADMIN')),
-        login,
-        logout,
-        changePassword,
-        refreshUser,
-      }}
+      value={{ user, loading, login, logout, changePassword, refreshUser }}
     >
       {children}
     </AuthContext.Provider>
@@ -109,7 +100,7 @@ export function AuthProvider({ children }) {
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) {
-    throw new Error('useAuth must be used within an AuthProvider');
+    throw new Error('useAuth must be used within AuthProvider');
   }
   return ctx;
 }

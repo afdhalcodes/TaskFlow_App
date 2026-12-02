@@ -10,6 +10,8 @@ public enum TaskStatus {
 
     REVISION_REQUIRED,
 
+    OVERDUE,
+
     COMPLETED,
 
     CANCELLED

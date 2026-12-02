@@ -8,5 +8,7 @@ public enum DeliverableStatus {
 
     IN_REVIEW,
 
-    COMPLETED
+    COMPLETED,
+
+    CANCELLED
 }

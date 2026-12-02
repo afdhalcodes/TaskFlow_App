@@ -4,6 +4,7 @@ import com.project.taskflowback.exception.handler.RestAccessDeniedHandler;
 import com.project.taskflowback.exception.handler.RestAuthenticationEntryPoint;
 import com.project.taskflowback.security.SpaCsrfTokenRequestHandler;
 import com.project.taskflowback.service.security.UserPrincipal;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -36,7 +37,10 @@ public class SecurityConfiguration {
     private final RestAuthenticationEntryPoint authenticationEntryPoint;
     private final RestAccessDeniedHandler accessDeniedHandler;
 
-    public SecurityConfiguration(RestAuthenticationEntryPoint authenticationEntryPoint,RestAccessDeniedHandler accessDeniedHandler) {
+    public SecurityConfiguration(
+            RestAuthenticationEntryPoint authenticationEntryPoint,
+            RestAccessDeniedHandler accessDeniedHandler
+    ) {
         this.authenticationEntryPoint = authenticationEntryPoint;
         this.accessDeniedHandler = accessDeniedHandler;
     }
@@ -62,6 +66,9 @@ public class SecurityConfiguration {
         configuration.setAllowedHeaders(
                 List.of(
                         "Content-Type",
+                        "Accept",
+                        "Cache-Control",
+                        "Last-Event-ID",
                         "X-XSRF-TOKEN",
                         "X-CSRF-TOKEN"
                 )
@@ -86,10 +93,7 @@ public class SecurityConfiguration {
     ) throws Exception {
 
         http
-                // CORS configuration
                 .cors(Customizer.withDefaults())
-
-                // CSRF protection
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(
                                 CookieCsrfTokenRepository.withHttpOnlyFalse()
@@ -114,6 +118,12 @@ public class SecurityConfiguration {
                 )
                 .authorizeHttpRequests(auth -> auth
 
+                        .dispatcherTypeMatchers(
+                                DispatcherType.ASYNC,
+                                DispatcherType.ERROR
+                        )
+                        .permitAll()
+
                         .requestMatchers(HttpMethod.OPTIONS, "/**")
                         .permitAll()
 
@@ -123,11 +133,13 @@ public class SecurityConfiguration {
                                 "/api/auth/session"
                         )
                         .permitAll()
+
                         .requestMatchers(
                                 "/api/auth/change-password",
                                 "/api/auth/me",
                                 "/api/auth/logout"
-                        ).authenticated()
+                        )
+                        .authenticated()
 
                         .anyRequest().access((authentication, context) -> {
 
@@ -145,19 +157,11 @@ public class SecurityConfiguration {
                 )
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
-
-                // Disable default request caching for our REST API
                 .requestCache(AbstractHttpConfigurer::disable)
-
-                // Logout configuration
                 .logout(logout -> logout
-
                         .logoutUrl("/api/auth/logout")
-
                         .invalidateHttpSession(true)
-
                         .clearAuthentication(true)
-
                         .deleteCookies(
                                 "JSESSIONID",
                                 "XSRF-TOKEN"

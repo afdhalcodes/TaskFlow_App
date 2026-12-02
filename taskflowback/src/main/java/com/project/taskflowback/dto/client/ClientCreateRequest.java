@@ -5,6 +5,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import java.time.LocalDate;
+
 public record ClientCreateRequest(
 
         @NotBlank(message = "Client name is required")
@@ -27,6 +29,8 @@ public record ClientCreateRequest(
 
         @Size(max = 1000, message = "Description cannot exceed 1000 characters")
         String description,
+
+        LocalDate deadlineDate,
 
         @NotNull(message = "Manager assignment is required")
         Long managerId

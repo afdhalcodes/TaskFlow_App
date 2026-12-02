@@ -1,4 +1,5 @@
 import { apiRequest } from './api';
+import { emitNotificationsUpdated } from './notificationService';
 
 export const taskService = {
   getAll: ({ parentNodeId, clientId, status, priority, overdueOnly } = {}) => {
@@ -24,11 +25,14 @@ export const taskService = {
   getById: (id) =>
     apiRequest(`/api/tasks/${id}`, { method: 'GET' }),
 
-  create: (payload) =>
-    apiRequest('/api/tasks', {
+  create: async (payload) => {
+    const res = await apiRequest('/api/tasks', {
       method: 'POST',
       body: payload,
-    }),
+    });
+    emitNotificationsUpdated();
+    return res;
+  },
 
   update: (id, payload) =>
     apiRequest(`/api/tasks/${id}`, {
@@ -47,15 +51,25 @@ export const taskService = {
       body: { status },
     }),
 
-  updatePriority: (id, priority) =>
-    apiRequest(`/api/tasks/${id}/priority`, {
+  updatePriority: async (id, priority) => {
+    const res = await apiRequest(`/api/tasks/${id}/priority`, {
       method: 'PATCH',
       body: { priority },
-    }),
+    });
+    emitNotificationsUpdated();
+    return res;
+  },
 
-  reassign: (id, assignedToId) =>
-    apiRequest(`/api/tasks/${id}/assign`, {
+  reassign: async (id, payloadOrAssigneeId) => {
+    const body =
+      payloadOrAssigneeId && typeof payloadOrAssigneeId === 'object'
+        ? payloadOrAssigneeId
+        : { assignedToId: payloadOrAssigneeId };
+    const res = await apiRequest(`/api/tasks/${id}/assign`, {
       method: 'PATCH',
-      body: { assignedToId },
-    }),
+      body,
+    });
+    emitNotificationsUpdated();
+    return res;
+  },
 };

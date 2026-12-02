@@ -30,6 +30,7 @@ public class ProjectService {
     private final EmployeeProfileRepository employeeProfileRepository;
     private final HierarchyNodeService hierarchyNodeService;
     private final HierarchyAccessService accessService;
+    private final NotificationService notificationService;
 
     public ProjectService(
             ProjectRepository projectRepository,
@@ -38,7 +39,8 @@ public class ProjectService {
             TaskRepository taskRepository,
             EmployeeProfileRepository employeeProfileRepository,
             HierarchyNodeService hierarchyNodeService,
-            HierarchyAccessService accessService
+            HierarchyAccessService accessService,
+            NotificationService notificationService
     ) {
         this.projectRepository = projectRepository;
         this.clientRepository = clientRepository;
@@ -47,6 +49,7 @@ public class ProjectService {
         this.employeeProfileRepository = employeeProfileRepository;
         this.hierarchyNodeService = hierarchyNodeService;
         this.accessService = accessService;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -98,7 +101,20 @@ public class ProjectService {
         project.setManager(manager);
         project.setCreatedBy(createdBy);
 
-        return mapToResponse(projectRepository.save(project), client.getClientName());
+        Project saved = projectRepository.save(project);
+
+        notificationService.notifyAssignment(
+                manager.getUser(),
+                createdBy,
+                NotificationType.PROJECT_ASSIGNED,
+                "Project",
+                saved.getName(),
+                "PROJECT",
+                saved.getId(),
+                null
+        );
+
+        return mapToResponse(saved, client.getClientName());
     }
 
     @Transactional(readOnly = true)
@@ -202,9 +218,22 @@ public class ProjectService {
         }
 
         project.setManager(newManager);
+        Project saved = projectRepository.save(project);
 
-        Client client = accessService.findClientById(project.getNode().getClientId());
-        return mapToResponse(projectRepository.save(project), client.getClientName());
+        User actor = accessService.getAuthenticatedUser(authentication);
+        notificationService.notifyAssignment(
+                newManager.getUser(),
+                actor,
+                NotificationType.PROJECT_ASSIGNED,
+                "Project",
+                saved.getName(),
+                "PROJECT",
+                saved.getId(),
+                null
+        );
+
+        Client client = accessService.findClientById(saved.getNode().getClientId());
+        return mapToResponse(saved, client.getClientName());
     }
 
     @Transactional
@@ -218,13 +247,29 @@ public class ProjectService {
             accessService.assertCanManageBranch(project.getNode(), authentication);
         }
 
+        ProjectStatus prev = project.getStatus();
         project.setStatus(request.status());
+        Project saved = projectRepository.save(project);
 
-        Client client = accessService.findClientById(project.getNode().getClientId());
-        return mapToResponse(projectRepository.save(project), client.getClientName());
+        if (prev != request.status()
+                && (request.status() == ProjectStatus.ON_HOLD
+                || request.status() == ProjectStatus.COMPLETED
+                || request.status() == ProjectStatus.CANCELLED)) {
+            User actor = accessService.getAuthenticatedUser(authentication);
+            notificationService.notifyNodeStatusChange(
+                    saved.getManager().getUser(),
+                    actor,
+                    "Project",
+                    saved.getName(),
+                    request.status().name(),
+                    "PROJECT",
+                    saved.getId()
+            );
+        }
+
+        Client client = accessService.findClientById(saved.getNode().getClientId());
+        return mapToResponse(saved, client.getClientName());
     }
-
-    // HELPER METHODS
 
     private boolean isCreator(Project project, Authentication authentication) {
         Long currentUserId = accessService.getPrincipal(authentication).getId();

@@ -18,6 +18,7 @@ public record TaskResponse(
 
         String title,
         String description,
+        String assignmentComment,
 
         Long assignedToProfileId,
         String assignedToName,
