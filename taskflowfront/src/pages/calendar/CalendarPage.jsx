@@ -107,7 +107,6 @@ export default function CalendarPage({ portal = 'admin' }) {
     loadDeadlines();
   }, [loadDeadlines]);
 
-  // Refresh live on SSE events
   useEffect(() => {
     return subscribeToNotificationStream({
       onNotification: () => {
@@ -180,32 +179,11 @@ export default function CalendarPage({ portal = 'admin' }) {
     return map;
   }, [filteredDeadlines]);
 
-  const monthPrefix = useMemo(() => {
-    const y = currentMonth.getFullYear();
-    const m = String(currentMonth.getMonth() + 1).padStart(2, '0');
-    return `${y}-${m}`;
-  }, [currentMonth]);
-
-  const monthStats = useMemo(() => {
-    const inMonth = filteredDeadlines.filter((d) =>
-      d.deadlineDate?.startsWith(monthPrefix)
-    );
-    const overdue = filteredDeadlines.filter((d) => d.overdue).length;
-    const dueToday = (deadlinesByDate.get(todayIso) || []).length;
-    return {
-      totalVisible: filteredDeadlines.length,
-      inMonth: inMonth.length,
-      overdue,
-      dueToday,
-    };
-  }, [filteredDeadlines, monthPrefix, deadlinesByDate, todayIso]);
-
-  // Build Monday-first 6-week (42 cell) calendar grid
   const calendarDays = useMemo(() => {
     const year = currentMonth.getFullYear();
     const month = currentMonth.getMonth();
     const firstDay = new Date(year, month, 1);
-    const startOffset = (firstDay.getDay() + 6) % 7; // Monday = 0
+    const startOffset = (firstDay.getDay() + 6) % 7;
     const gridStart = new Date(year, month, 1 - startOffset);
 
     const cells = [];
@@ -271,62 +249,33 @@ export default function CalendarPage({ portal = 'admin' }) {
     }
   };
 
-  const subtitle = isAdmin
-    ? 'Organization-wide deadlines for Clients, Campaigns, Projects, Deliverables, and Tasks'
-    : portal === 'manager'
-      ? 'Deadlines across Clients, Campaigns, Projects, Deliverables, and Tasks you maintain'
-      : portal === 'lead'
-        ? 'Deadlines for your Tasks, assigned Projects, and Deliverables'
-        : 'Your assigned Task deadlines';
-
   return (
     <AdminLayout
       portal={portal}
-      title="Deadline Calendar"
-      subtitle={subtitle}
+      title={formatMonthTitle(currentMonth)}
+      breadcrumb="Calendar"
+      searchValue={search}
+      onSearchChange={setSearch}
+      searchPlaceholder="Search deadlines..."
       actions={
-        <div className="filter-pills">
+        <div className="tasks-view-toggle">
           <button
             type="button"
             className={`pill-btn ${viewMode === 'month' ? 'active' : ''}`}
             onClick={() => setViewMode('month')}
           >
-            Month Grid
+            Month
           </button>
           <button
             type="button"
             className={`pill-btn ${viewMode === 'agenda' ? 'active' : ''}`}
             onClick={() => setViewMode('agenda')}
           >
-            Agenda List
+            Agenda
           </button>
         </div>
       }
     >
-      <div className="kpi-grid">
-        <div className="kpi-card">
-          <span className="kpi-label">Matching Deadlines</span>
-          <strong className="kpi-value">{loading ? '—' : monthStats.totalVisible}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">This Month</span>
-          <strong className="kpi-value">{loading ? '—' : monthStats.inMonth}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Due Today</span>
-          <strong className="kpi-value">{loading ? '—' : monthStats.dueToday}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Overdue</span>
-          <strong
-            className="kpi-value"
-            style={{ color: monthStats.overdue ? '#fca5a5' : '#ffffff' }}
-          >
-            {loading ? '—' : monthStats.overdue}
-          </strong>
-        </div>
-      </div>
-
       {error && (
         <div className="alert error" role="alert">
           <span>{error}</span>
@@ -336,92 +285,82 @@ export default function CalendarPage({ portal = 'admin' }) {
         </div>
       )}
 
-      <div className="panel-card" style={{ marginBottom: 18 }}>
-        <div className="cal-filters-bar">
-          <input
-            type="search"
-            className="search-input"
-            placeholder="Search title, client, or assignee/owner..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-
-          <div className="emp-filters">
-            {allowedTypes.length > 1 && (
-              <select
-                aria-label="Filter by item type"
-                className="filter-select"
-                value={typeFilter}
-                onChange={(e) => setTypeFilter(e.target.value)}
-              >
-                <option value="ALL">All Types</option>
-                {allowedTypes.map((t) => (
-                  <option key={t} value={t}>
-                    {formatEnum(t)}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {!isEmployeePortal && (
-              <select
-                aria-label="Filter by client"
-                className="filter-select"
-                value={clientFilter}
-                onChange={(e) => setClientFilter(e.target.value)}
-              >
-                <option value="ALL">All Clients</option>
-                {clientOptions.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {!isEmployeePortal && (
-              <select
-                aria-label="Filter by owner or assignee"
-                className="filter-select"
-                value={ownerFilter}
-                onChange={(e) => setOwnerFilter(e.target.value)}
-              >
-                <option value="ALL">All Owners / Assignees</option>
-                {ownerOptions.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </select>
-            )}
-
+      <div className="toolbar" style={{ marginBottom: 18 }}>
+        <div className="emp-filters">
+          {allowedTypes.length > 1 && (
             <select
-              aria-label="Filter by status"
+              aria-label="Filter by item type"
               className="filter-select"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
             >
-              <option value="ALL">All Statuses</option>
-              {statusOptions.map((s) => (
-                <option key={s} value={s}>
-                  {formatEnum(s)}
+              <option value="ALL">All Deadlines</option>
+              {allowedTypes.map((t) => (
+                <option key={t} value={t}>
+                  {formatEnum(t)}
                 </option>
               ))}
             </select>
+          )}
 
-            <label className="task-check-pill">
-              <input
-                type="checkbox"
-                checked={overdueOnly}
-                onChange={(e) => setOverdueOnly(e.target.checked)}
-              />
-              <span>Overdue</span>
-            </label>
+          {!isEmployeePortal && (
+            <select
+              aria-label="Filter by client"
+              className="filter-select"
+              value={clientFilter}
+              onChange={(e) => setClientFilter(e.target.value)}
+            >
+              <option value="ALL">All Clients</option>
+              {clientOptions.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
 
-            <button type="button" className="btn-sm" onClick={resetFilters}>
-              Reset
-            </button>
-          </div>
+          {!isEmployeePortal && (
+            <select
+              aria-label="Filter by owner or assignee"
+              className="filter-select"
+              value={ownerFilter}
+              onChange={(e) => setOwnerFilter(e.target.value)}
+            >
+              <option value="ALL">All Owners</option>
+              {ownerOptions.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <select
+            aria-label="Filter by status"
+            className="filter-select"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="ALL">All Statuses</option>
+            {statusOptions.map((s) => (
+              <option key={s} value={s}>
+                {formatEnum(s)}
+              </option>
+            ))}
+          </select>
+
+          <label className="task-check-pill">
+            <input
+              type="checkbox"
+              checked={overdueOnly}
+              onChange={(e) => setOverdueOnly(e.target.checked)}
+            />
+            <span>Overdue</span>
+          </label>
+
+          <button type="button" className="btn-sm" onClick={resetFilters}>
+            Reset
+          </button>
         </div>
 
         <div className="cal-legend">
@@ -430,7 +369,6 @@ export default function CalendarPage({ portal = 'admin' }) {
               {formatEnum(t)}
             </span>
           ))}
-          <span className="ws-status tone-red">OVERDUE</span>
         </div>
       </div>
 
@@ -507,13 +445,11 @@ export default function CalendarPage({ portal = 'admin' }) {
 
           <aside className="panel-card cal-day-panel">
             <div className="cal-day-panel-head">
-              <div>
-                <h3 style={{ margin: 0 }}>Deadlines on {selectedDate}</h3>
-                <span className="emp-secondary">
-                  {selectedDayItems.length} item
-                  {selectedDayItems.length === 1 ? '' : 's'}
-                </span>
-              </div>
+              <h3 style={{ margin: 0, fontSize: 18 }}>Deadlines on {selectedDate}</h3>
+              <span className="emp-secondary font-mono">
+                {selectedDayItems.length} item
+                {selectedDayItems.length === 1 ? '' : 's'}
+              </span>
             </div>
 
             {selectedDayItems.length === 0 ? (
@@ -530,9 +466,9 @@ export default function CalendarPage({ portal = 'admin' }) {
                     >
                       <div className="cal-agenda-top">
                         <span className={`ws-status ${typeBadgeTone(item.type)}`}>
-                          {item.type}
+                          {formatEnum(item.type)}
                         </span>
-                        <span className="emp-secondary">
+                        <span className="emp-secondary font-mono">
                           {timeStr ? `Due ${timeStr}` : 'All Day'}
                         </span>
                       </div>
@@ -546,7 +482,7 @@ export default function CalendarPage({ portal = 'admin' }) {
                       </div>
                       <div className="cal-agenda-meta">
                         <span>Status: {formatEnum(item.status)}</span>
-                        {item.priority && <span> · Priority: {item.priority}</span>}
+                        {item.priority && <span> · {item.priority}</span>}
                         {item.overdue && (
                           <span className="overdue-pill" style={{ marginLeft: 6 }}>
                             Overdue
@@ -554,11 +490,11 @@ export default function CalendarPage({ portal = 'admin' }) {
                         )}
                       </div>
                       {link && (
-                        <div style={{ marginTop: 6 }}>
+                        <div style={{ marginTop: 4 }}>
                           <Link
                             to={link}
                             className="btn-sm"
-                            style={{ textDecoration: 'none', display: 'inline-block' }}
+                            style={{ textDecoration: 'none' }}
                           >
                             Open {formatEnum(item.type)} →
                           </Link>
@@ -572,74 +508,69 @@ export default function CalendarPage({ portal = 'admin' }) {
           </aside>
         </div>
       ) : (
-        <div className="panel-card">
-          <h2 className="panel-title">Chronological Deadline Agenda</h2>
+        <div className="table-wrap">
           {filteredDeadlines.length === 0 ? (
             <div className="empty-state">No deadlines match your filters.</div>
           ) : (
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Deadline</th>
-                    <th>Type</th>
-                    <th>Title</th>
-                    <th>Client</th>
-                    <th>Owner / Assignee</th>
-                    <th>Status</th>
-                    <th className="col-actions">Open</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredDeadlines.map((item) => {
-                    const link = resolveItemLink(item);
-                    const timeStr = formatTimeOnly(item.deadlineAt);
-                    return (
-                      <tr key={item.key}>
-                        <td>
-                          <strong>{item.deadlineDate}</strong>
-                          {timeStr && (
-                            <div className="emp-secondary">{timeStr}</div>
-                          )}
-                        </td>
-                        <td>
-                          <span className={`ws-status ${typeBadgeTone(item.type)}`}>
-                            {item.type}
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Deadline</th>
+                  <th>Type</th>
+                  <th>Title</th>
+                  <th>Client</th>
+                  <th>Owner / Assignee</th>
+                  <th>Status</th>
+                  <th className="col-actions">Open</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredDeadlines.map((item) => {
+                  const link = resolveItemLink(item);
+                  const timeStr = formatTimeOnly(item.deadlineAt);
+                  return (
+                    <tr key={item.key}>
+                      <td className="font-mono">
+                        <strong>{item.deadlineDate}</strong>
+                        {timeStr && <div className="emp-secondary">{timeStr}</div>}
+                      </td>
+                      <td>
+                        <span className={`ws-status ${typeBadgeTone(item.type)}`}>
+                          {item.type}
+                        </span>
+                      </td>
+                      <td>
+                        <strong>{item.title}</strong>
+                        {item.overdue && (
+                          <span className="overdue-pill" style={{ marginLeft: 8 }}>
+                            Overdue
                           </span>
-                        </td>
-                        <td>
-                          <strong>{item.title}</strong>
-                          {item.overdue && (
-                            <span className="overdue-pill" style={{ marginLeft: 8 }}>
-                              Overdue
-                            </span>
-                          )}
-                        </td>
-                        <td>{item.clientName}</td>
-                        <td>{item.ownerName}</td>
-                        <td>
-                          <span>{formatEnum(item.status)}</span>
-                          {item.priority && (
-                            <div className="emp-secondary">{item.priority}</div>
-                          )}
-                        </td>
-                        <td className="col-actions">
-                          {link && (
-                            <Link
-                              to={link}
-                              className="btn-sm"
-                              style={{ textDecoration: 'none' }}
-                            >
-                              Open
-                            </Link>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        )}
+                      </td>
+                      <td>{item.clientName}</td>
+                      <td>{item.ownerName}</td>
+                      <td>
+                        <span>{formatEnum(item.status)}</span>
+                        {item.priority && (
+                          <div className="emp-secondary">{item.priority}</div>
+                        )}
+                      </td>
+                      <td className="col-actions">
+                        {link && (
+                          <Link
+                            to={link}
+                            className="btn-sm"
+                            style={{ textDecoration: 'none' }}
+                          >
+                            Open
+                          </Link>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           )}
         </div>
       )}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import logoWithName from '../assets/logo_with_name.png';
+import AuthSplitShell from '../components/AuthSplitShell';
+import StitchIcon from '../components/StitchIcon';
 import { getHomePathForUser, useAuth } from '../context/AuthContext';
 import './AuthPages.css';
 
@@ -52,51 +53,51 @@ export default function LoginPage({ mode = 'staff' }) {
   };
 
   return (
-    <div className="auth-shell">
-      <div className="auth-card">
-        <div className="auth-brand">
-          <div className="auth-brand-top">
-            <div className="auth-logo-wrap">
-              <img src={logoWithName} alt="Taskflow" className="auth-logo-img" />
-            </div>
-            <div className={`auth-badge ${isAdminPortal ? 'admin' : 'staff'}`}>
-              {isAdminPortal ? 'Admin Portal' : 'Team Workspace'}
-            </div>
-          </div>
-          <h1>{isAdminPortal ? 'Admin Sign In' : 'Welcome Back'}</h1>
-          <p className="auth-subtitle">
-            {isAdminPortal
-              ? 'Sign in with an administrator account to manage organization setup.'
-              : 'Sign in with your username or work email to access your workspace.'}
-          </p>
+    <AuthSplitShell
+      badgeText={isAdminPortal ? 'Admin Portal' : 'Enterprise SaaS'}
+      isAdminBadge={isAdminPortal}
+    >
+      <div className="auth-heading">
+        <h1>{isAdminPortal ? 'Admin Sign In' : 'Welcome back'}</h1>
+        <p className="auth-subtitle">
+          {isAdminPortal
+            ? 'Sign in with an administrator account to manage organization setup.'
+            : 'Sign in with your work email or username to open your role workspace.'}
+        </p>
+      </div>
+
+      <div className="portal-tabs" role="tablist" aria-label="Login Portal">
+        <Link
+          to="/login"
+          role="tab"
+          aria-selected={!isAdminPortal}
+          className={`portal-tab ${!isAdminPortal ? 'active' : ''}`}
+          onClick={() => setError('')}
+        >
+          Team &amp; Staff
+        </Link>
+        <Link
+          to="/admin/login"
+          role="tab"
+          aria-selected={isAdminPortal}
+          className={`portal-tab ${isAdminPortal ? 'active' : ''}`}
+          onClick={() => setError('')}
+        >
+          Admin Portal
+        </Link>
+      </div>
+
+      {error && (
+        <div className="auth-alert error" role="alert">
+          {error}
         </div>
+      )}
 
-        <div className="portal-tabs" role="tablist" aria-label="Login Portal">
-          <Link
-            to="/login"
-            className={`portal-tab ${!isAdminPortal ? 'active' : ''}`}
-            onClick={() => setError('')}
-          >
-            Team & Staff Login
-          </Link>
-          <Link
-            to="/admin/login"
-            className={`portal-tab ${isAdminPortal ? 'active' : ''}`}
-            onClick={() => setError('')}
-          >
-            Admin Login
-          </Link>
-        </div>
-
-        {error && (
-          <div className="auth-alert error" role="alert">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="auth-form" noValidate>
-          <div className="form-group">
-            <label htmlFor="identifier">Username or Email</label>
+      <form onSubmit={handleSubmit} className="auth-form" noValidate>
+        <div className="auth-field">
+          <label htmlFor="identifier">Work email or username</label>
+          <div className="auth-input-wrap">
+            <StitchIcon name="mail" size={18} className="auth-input-icon" />
             <input
               id="identifier"
               type="text"
@@ -104,58 +105,74 @@ export default function LoginPage({ mode = 'staff' }) {
               placeholder={
                 isAdminPortal
                   ? 'admin or admin@taskflow.local'
-                  : 'e.g. mgr.alice or alice.morgan@taskflow.local'
+                  : 'name@company.com or username'
               }
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
               disabled={submitting}
             />
-            {fieldErrors.identifier && (
-              <span className="field-error">{fieldErrors.identifier}</span>
-            )}
           </div>
+          {fieldErrors.identifier && (
+            <span className="field-error">{fieldErrors.identifier}</span>
+          )}
+        </div>
 
-          <div className="form-group">
+        <div className="auth-field">
+          <div className="auth-field-head">
             <label htmlFor="password">Password</label>
-            <div className="password-input-wrap">
-              <input
-                id="password"
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
-                placeholder="Enter your password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                disabled={submitting}
-              />
-              <button
-                type="button"
-                className="toggle-password"
-                onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-              >
-                {showPassword ? 'Hide' : 'Show'}
-              </button>
-            </div>
-            {fieldErrors.password && (
-              <span className="field-error">{fieldErrors.password}</span>
-            )}
           </div>
+          <div className="auth-input-wrap has-trailing">
+            <StitchIcon name="lock" size={18} className="auth-input-icon" />
+            <input
+              id="password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
+              placeholder="Enter your password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              disabled={submitting}
+            />
+            <button
+              type="button"
+              className="toggle-password-icon"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+            >
+              <StitchIcon
+                name={showPassword ? 'visibility_off' : 'visibility'}
+                size={18}
+              />
+            </button>
+          </div>
+          {fieldErrors.password && (
+            <span className="field-error">{fieldErrors.password}</span>
+          )}
+        </div>
 
-          <button type="submit" className="auth-submit-btn" disabled={submitting}>
+        <button type="submit" className="auth-submit-btn" disabled={submitting}>
+          <span>
             {submitting
               ? 'Signing in...'
               : isAdminPortal
-                ? 'Sign in to Admin Portal'
-                : 'Sign in to Workspace'}
-          </button>
-        </form>
+                ? 'Sign In to Admin Portal'
+                : 'Sign In to Workspace'}
+          </span>
+          <StitchIcon name="arrow_forward" size={18} />
+        </button>
+      </form>
 
-        <p className="auth-footnote">
+      <div className="auth-role-info">
+        <StitchIcon
+          name="verified_user"
+          size={16}
+          style={{ color: 'var(--success)' }}
+        />
+        <span>
           {isAdminPortal
-            ? 'For Managers, Team Leads, and Employees, switch to Team & Staff Login.'
-            : 'Need system administration access? Switch to Admin Login.'}
-        </p>
+            ? 'Administrator access · Switch to Team & Staff for role workspaces'
+            : 'Role-based SSO & workspace routing active'}
+        </span>
       </div>
-    </div>
+    </AuthSplitShell>
   );
 }

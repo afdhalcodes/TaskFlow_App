@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import logoWithName from '../assets/logo_with_name.png';
+import AuthSplitShell from '../components/AuthSplitShell';
+import StitchIcon from '../components/StitchIcon';
 import { getHomePathForUser, useAuth } from '../context/AuthContext';
 import './AuthPages.css';
 
@@ -52,44 +53,43 @@ export default function ChangePasswordPage() {
   };
 
   return (
-    <div className="auth-shell">
-      <div className="auth-card">
-        <div className="auth-brand">
-          <div className="auth-brand-top">
-            <div className="auth-logo-wrap">
-              <img src={logoWithName} alt="Taskflow" className="auth-logo-img" />
-            </div>
-            <div className="auth-badge staff">Security Update Required</div>
-          </div>
-          <h1>Set Your Password</h1>
-          <p className="auth-subtitle">
-            Welcome, <strong>{user?.username}</strong>. Please update your temporary password before continuing.
-          </p>
+    <AuthSplitShell badgeText="Security Update">
+      <div className="auth-heading">
+        <h1>Set Your Password</h1>
+        <p className="auth-subtitle">
+          Welcome, <strong>{user?.username}</strong>. Please update your password to continue.
+        </p>
+      </div>
+
+      {error && (
+        <div className="auth-alert error" role="alert">
+          {error}
         </div>
+      )}
 
-        {error && (
-          <div className="auth-alert error" role="alert">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="auth-form" noValidate>
-          <div className="form-group">
-            <label htmlFor="currentPassword">Current (Temporary) Password</label>
+      <form onSubmit={handleSubmit} className="auth-form" noValidate>
+        <div className="auth-field">
+          <label htmlFor="currentPassword">Current Password</label>
+          <div className="auth-input-wrap">
+            <StitchIcon name="lock" size={18} className="auth-input-icon" />
             <input
               id="currentPassword"
               type="password"
+              placeholder="Enter current or temporary password"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               disabled={submitting}
             />
-            {fieldErrors.currentPassword && (
-              <span className="field-error">{fieldErrors.currentPassword}</span>
-            )}
           </div>
+          {fieldErrors.currentPassword && (
+            <span className="field-error">{fieldErrors.currentPassword}</span>
+          )}
+        </div>
 
-          <div className="form-group">
-            <label htmlFor="newPassword">New Password</label>
+        <div className="auth-field">
+          <label htmlFor="newPassword">New Password</label>
+          <div className="auth-input-wrap">
+            <StitchIcon name="key" size={18} className="auth-input-icon" />
             <input
               id="newPassword"
               type="password"
@@ -98,39 +98,44 @@ export default function ChangePasswordPage() {
               onChange={(e) => setNewPassword(e.target.value)}
               disabled={submitting}
             />
-            {fieldErrors.newPassword && (
-              <span className="field-error">{fieldErrors.newPassword}</span>
-            )}
           </div>
+          {fieldErrors.newPassword && (
+            <span className="field-error">{fieldErrors.newPassword}</span>
+          )}
+        </div>
 
-          <div className="form-group">
-            <label htmlFor="confirmNewPassword">Confirm New Password</label>
+        <div className="auth-field">
+          <label htmlFor="confirmNewPassword">Confirm New Password</label>
+          <div className="auth-input-wrap">
+            <StitchIcon name="verified_user" size={18} className="auth-input-icon" />
             <input
               id="confirmNewPassword"
               type="password"
+              placeholder="Re-enter new password"
               value={confirmNewPassword}
               onChange={(e) => setConfirmNewPassword(e.target.value)}
               disabled={submitting}
             />
-            {fieldErrors.confirmNewPassword && (
-              <span className="field-error">{fieldErrors.confirmNewPassword}</span>
-            )}
           </div>
+          {fieldErrors.confirmNewPassword && (
+            <span className="field-error">{fieldErrors.confirmNewPassword}</span>
+          )}
+        </div>
 
-          <button type="submit" className="auth-submit-btn" disabled={submitting}>
-            {submitting ? 'Updating...' : 'Update Password & Continue'}
-          </button>
+        <button type="submit" className="auth-submit-btn" disabled={submitting}>
+          <span>{submitting ? 'Updating...' : 'Update Password & Continue'}</span>
+          <StitchIcon name="arrow_forward" size={18} />
+        </button>
 
-          <button
-            type="button"
-            className="auth-secondary-btn"
-            onClick={logout}
-            disabled={submitting}
-          >
-            Sign out
-          </button>
-        </form>
-      </div>
-    </div>
+        <button
+          type="button"
+          className="auth-secondary-btn"
+          onClick={logout}
+          disabled={submitting}
+        >
+          Sign out
+        </button>
+      </form>
+    </AuthSplitShell>
   );
 }

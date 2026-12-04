@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AdminLayout from '../../components/AdminLayout';
+import StitchIcon from '../../components/StitchIcon';
 import { departmentService } from '../../services/departmentService';
 import { employeeService } from '../../services/employeeService';
 import './DepartmentsPage.css';
@@ -221,33 +222,19 @@ export default function DepartmentsPage() {
 
   return (
     <AdminLayout
+      portal="admin"
       title="Departments"
-      subtitle="Create departments, assign heads, manage status, and inspect team membership"
+      breadcrumb="Organization Setup"
+      searchValue={search}
+      onSearchChange={setSearch}
+      searchPlaceholder="Search departments or heads..."
       actions={
         <button type="button" className="btn-primary" onClick={openCreateModal}>
-          + New Department
+          <StitchIcon name="add" size={18} />
+          <span>New Department</span>
         </button>
       }
     >
-      <div className="kpi-grid">
-        <div className="kpi-card">
-          <span className="kpi-label">Total</span>
-          <strong className="kpi-value">{stats.total}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Active</span>
-          <strong className="kpi-value text-green">{stats.active}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Inactive</span>
-          <strong className="kpi-value text-muted">{stats.inactive}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Head Assigned</span>
-          <strong className="kpi-value">{stats.withHead}</strong>
-        </div>
-      </div>
-
       {banner && (
         <div className="alert success" role="status">
           <span>{banner}</span>
@@ -266,35 +253,98 @@ export default function DepartmentsPage() {
         </div>
       )}
 
-      <div className="panel-card">
-        <div className="toolbar">
-          <input
-            type="search"
-            className="search-input"
-            placeholder="Search by department name, description, or head..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <div className="filter-pills" role="group" aria-label="Status filter">
-            {['ALL', 'ACTIVE', 'INACTIVE'].map((status) => (
-              <button
-                key={status}
-                type="button"
-                className={`pill-btn ${statusFilter === status ? 'active' : ''}`}
-                onClick={() => setStatusFilter(status)}
-              >
-                {status === 'ALL' ? 'All' : status === 'ACTIVE' ? 'Active' : 'Inactive'}
-              </button>
-            ))}
-          </div>
+      {/* Filter Row */}
+      <div className="toolbar" style={{ marginBottom: 18 }}>
+        <div className="filter-pills" role="group" aria-label="Status filter">
+          {[
+            { key: 'ALL', label: `All (${stats.total})` },
+            { key: 'ACTIVE', label: `Active (${stats.active})` },
+            { key: 'INACTIVE', label: `Inactive (${stats.inactive})` },
+          ].map((st) => (
+            <button
+              key={st.key}
+              type="button"
+              className={`pill-btn ${statusFilter === st.key ? 'active' : ''}`}
+              onClick={() => setStatusFilter(st.key)}
+            >
+              {st.label}
+            </button>
+          ))}
         </div>
+        <span className="emp-secondary font-mono">
+          {stats.withHead} / {stats.total} with assigned head
+        </span>
+      </div>
 
+      {/* Stitch Department Cards Grid (Screen 16) */}
+      {!loading && filteredDepartments.length > 0 && (
+        <div className="dept-cards-grid">
+          {filteredDepartments.map((dept) => {
+            const members = membersByDeptId.get(dept.id) || [];
+            return (
+              <article key={dept.id} className="dept-summary-card">
+                <div className="dept-summary-head">
+                  <div>
+                    <div className="dept-summary-title">{dept.departmentName}</div>
+                    <div className="dept-summary-meta">
+                      Head: {dept.departmentHeadName || 'Unassigned'} · {members.length}{' '}
+                      {members.length === 1 ? 'member' : 'members'}
+                    </div>
+                  </div>
+                  <span className={`status-badge ${dept.active ? 'active' : 'inactive'}`}>
+                    {dept.active ? 'Active' : 'Inactive'}
+                  </span>
+                </div>
+
+                <div className="action-row" style={{ flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn-sm"
+                    onClick={() => setMembersModal({ open: true, dept })}
+                  >
+                    Members ({members.length})
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-sm"
+                    onClick={() => openHeadModal(dept)}
+                  >
+                    {dept.departmentHeadId ? 'Change Head' : 'Assign Head'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-sm"
+                    onClick={() => openEditModal(dept)}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn-sm ${dept.active ? 'btn-warn' : 'btn-ok'}`}
+                    disabled={togglingId === dept.id}
+                    onClick={() => handleToggleStatus(dept)}
+                  >
+                    {togglingId === dept.id
+                      ? 'Updating...'
+                      : dept.active
+                        ? 'Deactivate'
+                        : 'Activate'}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Full Table View */}
+      <div className="panel-card" style={{ padding: 0, overflow: 'hidden' }}>
         {loading ? (
           <div className="empty-state">Loading departments...</div>
         ) : filteredDepartments.length === 0 ? (
           <div className="empty-state">No departments match your filter.</div>
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap" style={{ border: 'none' }}>
             <table className="data-table">
               <thead>
                 <tr>
@@ -326,7 +376,7 @@ export default function DepartmentsPage() {
                       <td>
                         <button
                           type="button"
-                          className="link-btn"
+                          className="link-btn font-mono"
                           onClick={() => setMembersModal({ open: true, dept })}
                         >
                           {members.length} {members.length === 1 ? 'member' : 'members'}

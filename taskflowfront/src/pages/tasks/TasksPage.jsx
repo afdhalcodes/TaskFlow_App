@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
+import StitchIcon from '../../components/StitchIcon';
 import { useAuth } from '../../context/AuthContext';
 import { campaignService } from '../../services/campaignService';
 import { clientService } from '../../services/clientService';
@@ -11,6 +12,7 @@ import { resourceService } from '../../services/resourceService';
 import { submissionService } from '../../services/submissionService';
 import { taskService } from '../../services/taskService';
 import { formatOptionWithRole } from '../../utils/hierarchyHelpers';
+import '../clients/ClientsPage.css';
 import './TasksPage.css';
 
 const TASK_STATUSES = [
@@ -96,6 +98,10 @@ export default function TasksPage({ portal = 'admin' }) {
     (isAdmin ||
       user?.roles?.includes('ROLE_MANAGER') ||
       user?.roles?.includes('ROLE_TEAM_LEAD'));
+
+  // View mode: board | list
+  const [viewMode, setViewMode] = useState('board');
+  const [inspectorTaskId, setInspectorTaskId] = useState(null);
 
   // Data
   const [tasks, setTasks] = useState([]);
@@ -206,7 +212,6 @@ export default function TasksPage({ portal = 'admin' }) {
             deliverableService.getAll().catch(() => []),
           ]);
 
-        // Only allow Team Leads and Employees in Assign To (exclude Managers and Admins)
         const empMap = new Map();
         for (const e of empList) {
           if (isAssignableAssignee(e)) {
@@ -220,7 +225,6 @@ export default function TasksPage({ portal = 'admin' }) {
           Array.from(empMap.values()).sort((a, b) => a.fullName.localeCompare(b.fullName))
         );
 
-        // Only list parents the current user is allowed to manage (matching backend assertCanManageBranch)
         const pid = profile?.employeeId;
         const activeClientIds = new Set(clList.filter((c) => c.active).map((c) => c.id));
         const managedClientIds = new Set(
@@ -318,7 +322,11 @@ export default function TasksPage({ portal = 'admin' }) {
   }, []);
 
   const syncDrawerState = useCallback((task) => {
-    setDrawer({ open: true, task, tab: 'overview' });
+    setDrawer((prev) => ({
+      open: true,
+      task,
+      tab: prev.task?.id === task.id ? prev.tab : 'overview',
+    }));
     setDrawerForm({
       title: task.title,
       description: task.description || '',
@@ -336,7 +344,7 @@ export default function TasksPage({ portal = 'admin' }) {
   }, []);
 
   const openTaskDrawer = useCallback(
-    async (task) => {
+    async (task, initialTab = 'overview') => {
       setDrawerError('');
       let activeTask = task;
       try {
@@ -348,10 +356,25 @@ export default function TasksPage({ portal = 'admin' }) {
       } catch {
         // Keep masked task summary when still locked for assignee
       }
-      syncDrawerState(activeTask);
+      setInspectorTaskId(activeTask.id);
+      setDrawer({ open: true, task: activeTask, tab: initialTab });
+      setDrawerForm({
+        title: activeTask.title,
+        description: activeTask.description || '',
+        startAt: toDatetimeInput(activeTask.startAt),
+        dueAt: toDatetimeInput(activeTask.dueAt),
+        status: activeTask.status,
+        priority: activeTask.priority,
+        assignedToId: String(activeTask.assignedToProfileId),
+      });
+      setReassignForm({
+        assignedToId: String(activeTask.assignedToProfileId),
+        comment: '',
+        newDueAt: toDatetimeInput(activeTask.dueAt),
+      });
       await loadDrawerExtras(activeTask);
     },
-    [syncDrawerState, loadDrawerExtras]
+    [loadDrawerExtras]
   );
 
   // Open task drawer automatically when navigated with ?taskId=<id>
@@ -419,7 +442,7 @@ export default function TasksPage({ portal = 'admin' }) {
           setDrawer((prev) => ({ ...prev, task: fresh }));
           await loadDrawerExtras(fresh);
         } catch {
-          // Still locked for assignee
+          // Still locked
         }
       }
     }, delayMs);
@@ -444,6 +467,46 @@ export default function TasksPage({ portal = 'admin' }) {
     });
   }, [tasks, search, assigneeFilter]);
 
+  const inspectorTask = useMemo(() => {
+    if (filteredTasks.length === 0) return null;
+    return (
+      filteredTasks.find((t) => t.id === inspectorTaskId) || filteredTasks[0]
+    );
+  }, [filteredTasks, inspectorTaskId]);
+
+  const boardColumns = useMemo(() => {
+    return [
+      {
+        id: 'todo',
+        title: 'To Do / Overdue',
+        dotClass: 'tone-neutral',
+        items: filteredTasks.filter(
+          (t) => t.status === 'NOT_STARTED' || t.status === 'OVERDUE'
+        ),
+      },
+      {
+        id: 'in-progress',
+        title: 'In Progress',
+        dotClass: 'tone-blue',
+        items: filteredTasks.filter((t) => t.status === 'IN_PROGRESS'),
+      },
+      {
+        id: 'in-review',
+        title: 'In Review / Revision',
+        dotClass: 'tone-amber',
+        items: filteredTasks.filter(
+          (t) => t.status === 'IN_REVIEW' || t.status === 'REVISION_REQUIRED'
+        ),
+      },
+      {
+        id: 'completed',
+        title: 'Completed',
+        dotClass: 'tone-green',
+        items: filteredTasks.filter((t) => t.status === 'COMPLETED'),
+      },
+    ];
+  }, [filteredTasks]);
+
   const uniqueAssigneesInList = useMemo(() => {
     const map = new Map();
     for (const t of tasks) {
@@ -451,19 +514,6 @@ export default function TasksPage({ portal = 'admin' }) {
     }
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
   }, [tasks]);
-
-  const stats = useMemo(() => {
-    const total = filteredTasks.length;
-    const lockedCount = filteredTasks.filter((t) => t.locked).length;
-    const inProgress = filteredTasks.filter(
-      (t) => t.status === 'IN_PROGRESS' || t.status === 'IN_REVIEW'
-    ).length;
-    const overdueCount = filteredTasks.filter(
-      (t) => t.overdue || t.status === 'OVERDUE'
-    ).length;
-    const completed = filteredTasks.filter((t) => t.status === 'COMPLETED').length;
-    return { total, lockedCount, inProgress, overdueCount, completed };
-  }, [filteredTasks]);
 
   const openCreateModal = () => {
     setCreateForm({
@@ -511,6 +561,7 @@ export default function TasksPage({ portal = 'admin' }) {
       });
       setBanner(`Task "${created.title}" assigned to ${created.assignedToName}.`);
       setCreateOpen(false);
+      setInspectorTaskId(created.id);
       await loadTasksAndRefs();
     } catch (err) {
       setCreateError(err.message || 'Failed to create task');
@@ -548,6 +599,13 @@ export default function TasksPage({ portal = 'admin' }) {
   const isMyAssignedTask = Boolean(
     drawer.task && myProfile && drawer.task.assignedToProfileId === myProfile.employeeId
   );
+
+  const latestRevisionFeedback = useMemo(() => {
+    if (!submissions.length) return null;
+    return submissions.find(
+      (s) => s.reviewStatus === 'REVISION_REQUIRED' && s.reviewComment
+    );
+  }, [submissions]);
 
   const handleDrawerSave = async (e) => {
     e.preventDefault();
@@ -662,7 +720,6 @@ export default function TasksPage({ portal = 'admin' }) {
     }
     setResAdding(true);
     try {
-      // Automatically carry the task's unlock (startAt) and expiry (dueAt) schedule
       await resourceService.addToNode(drawer.task.id, {
         resourceName: resForm.resourceName.trim(),
         resourceUrl: resForm.resourceUrl.trim(),
@@ -769,62 +826,56 @@ export default function TasksPage({ portal = 'admin' }) {
     }
   };
 
-  const pageSubtitle = isAdmin
-    ? 'View all tasks across the organization, assignees, creators, and status'
-    : portal === 'manager'
-      ? 'Tasks for your reporting Team Leads & Employees and within your Client, Campaign & Project branches'
-      : portal === 'lead'
-        ? 'Tasks you assigned to employees and tasks of employees reporting to you'
-        : 'Your assigned tasks — locked tasks and protected resources remain blocked until unlock time';
-
   return (
     <AdminLayout
       portal={portal}
-      title={isEmployeePortal ? 'My Tasks' : 'Tasks'}
-      subtitle={pageSubtitle}
+      title={isEmployeePortal ? 'My Tasks & Execution' : 'Task Board & Execution'}
+      breadcrumb={isEmployeePortal ? 'My Tasks' : 'Tasks'}
+      searchValue={search}
+      onSearchChange={setSearch}
+      searchPlaceholder="Search tasks, clients, assignees..."
       actions={
-        canCreateTasks && (
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={parentOptions.length === 0}
-            title={
-              parentOptions.length === 0
-                ? 'You must be assigned as manager of at least one Client, Campaign, Project, or Deliverable to create tasks'
-                : ''
-            }
-            onClick={openCreateModal}
-          >
-            + New Task
-          </button>
-        )
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="tasks-view-toggle" role="tablist" aria-label="Task view mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'board'}
+              className={`pill-btn ${viewMode === 'board' ? 'active' : ''}`}
+              onClick={() => setViewMode('board')}
+            >
+              Board
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'list'}
+              className={`pill-btn ${viewMode === 'list' ? 'active' : ''}`}
+              onClick={() => setViewMode('list')}
+            >
+              List
+            </button>
+          </div>
+
+          {canCreateTasks && (
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={parentOptions.length === 0}
+              title={
+                parentOptions.length === 0
+                  ? 'You must be assigned as manager of at least one Client, Campaign, Project, or Deliverable to create tasks'
+                  : ''
+              }
+              onClick={openCreateModal}
+            >
+              <StitchIcon name="add" size={18} />
+              <span>Create Task</span>
+            </button>
+          )}
+        </div>
       }
     >
-      <div className="kpi-grid">
-        <div className="kpi-card">
-          <span className="kpi-label">Visible Tasks</span>
-          <strong className="kpi-value">{stats.total}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Active / In Review</span>
-          <strong className="kpi-value">{stats.inProgress}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Locked Until Unlock</span>
-          <strong className="kpi-value">{stats.lockedCount}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Overdue</span>
-          <strong className="kpi-value" style={{ color: stats.overdueCount ? '#fca5a5' : '#ffffff' }}>
-            {stats.overdueCount}
-          </strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Completed</span>
-          <strong className="kpi-value text-green">{stats.completed}</strong>
-        </div>
-      </div>
-
       {canCreateTasks && !loading && parentOptions.length === 0 && (
         <div className="alert warning" role="status">
           <span>
@@ -853,147 +904,290 @@ export default function TasksPage({ portal = 'admin' }) {
         </div>
       )}
 
-      <div className="panel-card">
-        <div className="toolbar emp-toolbar">
-          <input
-            type="search"
-            className="search-input"
-            placeholder="Search task title, client, assignee, or assigned by..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-
-          <div className="emp-filters">
-            {!isEmployeePortal && (
-              <select
-                aria-label="Filter by assignee"
-                className="filter-select"
-                value={assigneeFilter}
-                onChange={(e) => setAssigneeFilter(e.target.value)}
-              >
-                <option value="ALL">All Assignees</option>
-                {uniqueAssigneesInList.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            )}
-
+      {/* Filter Bar */}
+      <div className="toolbar" style={{ marginBottom: 20 }}>
+        <div className="emp-filters">
+          {!isEmployeePortal && (
             <select
-              aria-label="Filter by status"
+              aria-label="Filter by assignee"
               className="filter-select"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              value={assigneeFilter}
+              onChange={(e) => setAssigneeFilter(e.target.value)}
             >
-              <option value="ALL">All Statuses</option>
-              {TASK_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {formatEnum(s)}
+              <option value="ALL">All Assignees</option>
+              {uniqueAssigneesInList.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
                 </option>
               ))}
             </select>
+          )}
 
-            <select
-              aria-label="Filter by priority"
-              className="filter-select"
-              value={priorityFilter}
-              onChange={(e) => setPriorityFilter(e.target.value)}
-            >
-              <option value="ALL">All Priorities</option>
-              {TASK_PRIORITIES.map((p) => (
-                <option key={p} value={p}>
-                  {formatPriorityLabel(p)}
-                </option>
-              ))}
-            </select>
+          <select
+            aria-label="Filter by status"
+            className="filter-select"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="ALL">All Statuses</option>
+            {TASK_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {formatEnum(s)}
+              </option>
+            ))}
+          </select>
 
-            <label className="task-check-pill">
-              <input
-                type="checkbox"
-                checked={overdueOnly}
-                onChange={(e) => setOverdueOnly(e.target.checked)}
-              />
-              <span>Overdue</span>
-            </label>
-          </div>
+          <select
+            aria-label="Filter by priority"
+            className="filter-select"
+            value={priorityFilter}
+            onChange={(e) => setPriorityFilter(e.target.value)}
+          >
+            <option value="ALL">All Priorities</option>
+            {TASK_PRIORITIES.map((p) => (
+              <option key={p} value={p}>
+                {formatPriorityLabel(p)}
+              </option>
+            ))}
+          </select>
+
+          <label className="task-check-pill">
+            <input
+              type="checkbox"
+              checked={overdueOnly}
+              onChange={(e) => setOverdueOnly(e.target.checked)}
+            />
+            <span>Overdue</span>
+          </label>
         </div>
 
-        {loading ? (
-          <div className="empty-state">Loading tasks...</div>
-        ) : filteredTasks.length === 0 ? (
-          <div className="empty-state">No tasks match your filters.</div>
-        ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Task</th>
-                  <th>Assigned To</th>
-                  <th>Assigned By</th>
-                  <th>Priority</th>
-                  <th>Status</th>
-                  <th>Unlock / Due</th>
-                  <th className="col-actions">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredTasks.map((t) => (
-                  <tr key={t.id}>
-                    <td>
-                      <div className="task-title-line">
-                        <strong>{t.title}</strong>
-                        {t.locked && <span className="lock-pill">Locked</span>}
-                        {(t.overdue || t.status === 'OVERDUE') && (
-                          <span className="overdue-pill">Overdue</span>
-                        )}
-                      </div>
-                      <div className="emp-secondary">
-                        {t.clientName} · {t.parentType}
-                      </div>
-                    </td>
-                    <td>{t.assignedToName}</td>
-                    <td>
-                      <div>{t.assignedByName || t.createdByUsername}</div>
-                      <div className="emp-secondary">@{t.createdByUsername}</div>
-                    </td>
-                    <td>
-                      <span className="parent-chip">{formatPriorityLabel(t.priority)}</span>
-                    </td>
-                    <td>
-                      <span className={`ws-status ${statusTone(t.status)}`}>
-                        {formatEnum(t.status)}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="emp-secondary">
-                        Unlock: {t.startAt ? formatDateTime(t.startAt) : 'Immediate'}
-                      </div>
-                      <div className="emp-secondary">Due: {formatDateTime(t.dueAt)}</div>
-                    </td>
-                    <td className="col-actions">
-                      <button
-                        type="button"
-                        className="btn-sm"
-                        onClick={() => openTaskDrawer(t)}
-                      >
-                        {t.locked && isEmployeePortal ? 'Status' : 'Open'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <span className="emp-secondary font-mono tabular-nums">
+          {filteredTasks.length} {filteredTasks.length === 1 ? 'task' : 'tasks'}
+        </span>
       </div>
+
+      {loading ? (
+        <div className="panel-card">
+          <div className="empty-state">Loading tasks...</div>
+        </div>
+      ) : filteredTasks.length === 0 ? (
+        <div className="panel-card">
+          <div className="empty-state">No tasks match your filters.</div>
+        </div>
+      ) : viewMode === 'board' ? (
+        /* BOARD + INSPECTOR SPLIT (Stitch Screen 10) */
+        <div className="tasks-board-layout">
+          <div className="ws-board">
+            {boardColumns.map((col) => (
+              <div key={col.id} className="ws-board-col">
+                <div className="ws-board-col-head">
+                  <div className="ws-board-col-title">
+                    <span className={`dot ${col.dotClass}`} />
+                    <span>{col.title}</span>
+                  </div>
+                  <span className="col-count">{col.items.length}</span>
+                </div>
+
+                <div className="ws-board-cards">
+                  {col.items.length === 0 ? (
+                    <div className="emp-secondary" style={{ padding: '12px 4px', textAlign: 'center' }}>
+                      No tasks
+                    </div>
+                  ) : (
+                    col.items.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        className={`ws-kanban-card ${
+                          inspectorTask?.id === t.id ? 'selected' : ''
+                        }`}
+                        onClick={() => {
+                          setInspectorTaskId(t.id);
+                        }}
+                        onDoubleClick={() => openTaskDrawer(t)}
+                      >
+                        <div className="ws-kanban-top">
+                          <span
+                            className={`prio-pill prio-${(t.priority || 'MEDIUM').toLowerCase()}`}
+                          >
+                            {t.priority}
+                          </span>
+                          <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            {t.dueAt ? t.dueAt.slice(0, 10) : 'No due'}
+                          </span>
+                        </div>
+
+                        <div className="ws-kanban-title">
+                          {t.title}
+                          {t.locked ? ' 🔒' : ''}
+                        </div>
+
+                        <div className="ws-kanban-meta">
+                          <span>
+                            {t.clientName} · {t.assignedToName}
+                          </span>
+                          {(t.overdue || t.status === 'OVERDUE') && (
+                            <span className="overdue-pill">Overdue</span>
+                          )}
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Right Task Inspector Card (Stitch Screen 10) */}
+          <aside className="stitch-side-panel">
+            {!inspectorTask ? (
+              <div className="empty-state">Select a task card to inspect.</div>
+            ) : (
+              <>
+                <header className="stitch-side-head">
+                  <div>
+                    <span className="stitch-side-kicker font-mono">
+                      TSK-{inspectorTask.id} · {inspectorTask.priority}
+                    </span>
+                    <h2 className="stitch-side-title">{inspectorTask.title}</h2>
+                    <div className="emp-secondary">
+                      {inspectorTask.clientName} · {inspectorTask.parentType}
+                    </div>
+                  </div>
+                  <span className={`ws-status ${statusTone(inspectorTask.status)}`}>
+                    {formatEnum(inspectorTask.status)}
+                  </span>
+                </header>
+
+                <p className="stitch-side-desc">
+                  {inspectorTask.locked && isEmployeePortal
+                    ? `Locked until ${formatDateTime(inspectorTask.startAt)}.`
+                    : inspectorTask.description || 'No task instructions provided.'}
+                </p>
+
+                <div className="stitch-info-grid">
+                  <div className="stitch-info-box">
+                    <span>Assignee</span>
+                    <strong>{inspectorTask.assignedToName}</strong>
+                  </div>
+                  <div className="stitch-info-box">
+                    <span>Due Date</span>
+                    <strong className="font-mono">
+                      {formatDateTime(inspectorTask.dueAt)}
+                    </strong>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    style={{ width: '100%' }}
+                    onClick={() =>
+                      openTaskDrawer(
+                        inspectorTask,
+                        isEmployeePortal && !inspectorTask.locked ? 'submissions' : 'overview'
+                      )
+                    }
+                  >
+                    {inspectorTask.locked && isEmployeePortal
+                      ? 'View Lock Status'
+                      : isEmployeePortal
+                        ? 'Open & Submit Work'
+                        : 'Open Details & Review'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ width: '100%' }}
+                    onClick={() => openTaskDrawer(inspectorTask, 'resources')}
+                  >
+                    View Attached Resources
+                  </button>
+                </div>
+              </>
+            )}
+          </aside>
+        </div>
+      ) : (
+        /* LIST VIEW */
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Task</th>
+                <th>Assigned To</th>
+                <th>Assigned By</th>
+                <th>Priority</th>
+                <th>Status</th>
+                <th>Unlock / Due</th>
+                <th className="col-actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredTasks.map((t) => (
+                <tr
+                  key={t.id}
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => openTaskDrawer(t)}
+                >
+                  <td>
+                    <div className="task-title-line">
+                      <strong>{t.title}</strong>
+                      {t.locked && <span className="lock-pill">Locked</span>}
+                      {(t.overdue || t.status === 'OVERDUE') && (
+                        <span className="overdue-pill">Overdue</span>
+                      )}
+                    </div>
+                    <div className="emp-secondary">
+                      {t.clientName} · {t.parentType}
+                    </div>
+                  </td>
+                  <td>{t.assignedToName}</td>
+                  <td>
+                    <div>{t.assignedByName || t.createdByUsername}</div>
+                    <div className="emp-secondary">@{t.createdByUsername}</div>
+                  </td>
+                  <td>
+                    <span className={`prio-pill prio-${(t.priority || 'MEDIUM').toLowerCase()}`}>
+                      {formatPriorityLabel(t.priority)}
+                    </span>
+                  </td>
+                  <td>
+                    <span className={`ws-status ${statusTone(t.status)}`}>
+                      {formatEnum(t.status)}
+                    </span>
+                  </td>
+                  <td>
+                    <div className="emp-secondary font-mono">
+                      Unlock: {t.startAt ? formatDateTime(t.startAt) : 'Immediate'}
+                    </div>
+                    <div className="emp-secondary font-mono">
+                      Due: {formatDateTime(t.dueAt)}
+                    </div>
+                  </td>
+                  <td className="col-actions" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      className="btn-sm"
+                      onClick={() => openTaskDrawer(t)}
+                    >
+                      {t.locked && isEmployeePortal ? 'Status' : 'Open'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {/* CREATE TASK MODAL */}
       {createOpen && (
         <div className="modal-backdrop" onClick={() => !creating && setCreateOpen(false)}>
           <div className="modal-card modal-wide" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>Create & Assign Task</h2>
+              <h2>Create &amp; Assign Task</h2>
               <button
                 type="button"
                 className="modal-close"
@@ -1141,7 +1335,7 @@ export default function TasksPage({ portal = 'admin' }) {
         </div>
       )}
 
-      {/* SLIDE-OVER TASK DETAIL DRAWER */}
+      {/* SLIDE-OVER TASK DETAIL & SUBMISSION/REVIEW DRAWER (Stitch Screen 11) */}
       {drawer.open && drawer.task && (
         <div
           className="drawer-backdrop"
@@ -1150,7 +1344,10 @@ export default function TasksPage({ portal = 'admin' }) {
           <aside className="ws-drawer" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-head">
               <div>
-                <span className="node-tag tag-task">TASK</span>
+                <span className="node-tag tag-task font-mono">
+                  TSK-{drawer.task.id} · {formatEnum(drawer.task.status)}
+                </span>
+                <h2 style={{ margin: '8px 0 2px', fontSize: 20 }}>{drawer.task.title}</h2>
                 <div className="drawer-client-sub">
                   {drawer.task.clientName} · Assigned by{' '}
                   <strong>{drawer.task.assignedByName || drawer.task.createdByUsername}</strong>
@@ -1197,7 +1394,7 @@ export default function TasksPage({ portal = 'admin' }) {
                   {[
                     { id: 'overview', label: 'Details' },
                     { id: 'resources', label: `Resources (${resources.length})` },
-                    { id: 'submissions', label: `Submissions (${submissions.length})` },
+                    { id: 'submissions', label: `Submissions & Review (${submissions.length})` },
                   ].map((tab) => (
                     <button
                       key={tab.id}
@@ -1249,7 +1446,7 @@ export default function TasksPage({ portal = 'admin' }) {
                         <div className="emp-secondary" style={{ marginBottom: 4 }}>
                           Assignment / Escalation Comment
                         </div>
-                        <div style={{ color: '#f8fafc', fontSize: 13.5 }}>
+                        <div style={{ color: 'var(--text-primary)', fontSize: 13.5 }}>
                           {drawer.task.assignmentComment}
                         </div>
                       </div>
@@ -1430,9 +1627,9 @@ export default function TasksPage({ portal = 'admin' }) {
                             href={toSafeHref(accessedLink.resourceUrl)}
                             target="_blank"
                             rel="noreferrer"
-                            style={{ color: '#ffffff' }}
+                            style={{ color: 'inherit', fontWeight: 600 }}
                           >
-                            Open Resource Link
+                            Open Resource Link →
                           </a>
                         </div>
                         <button
@@ -1470,7 +1667,7 @@ export default function TasksPage({ portal = 'admin' }) {
                                 {r.resourceType} · {r.resourceCategory}
                               </span>
                             </div>
-                            <div className="emp-secondary">
+                            <div className="emp-secondary font-mono">
                               {r.releaseAt ? `Unlocks: ${formatDateTime(r.releaseAt)}` : 'Immediate'}
                               {r.expiryAt ? ` · Expires: ${formatDateTime(r.expiryAt)}` : ''}
                             </div>
@@ -1564,12 +1761,28 @@ export default function TasksPage({ portal = 'admin' }) {
 
                 {drawer.tab === 'submissions' && (
                   <div className="drawer-section">
+                    {latestRevisionFeedback && (
+                      <div className="review-box" style={{ marginTop: 0 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                          <strong>Reviewer Feedback · {latestRevisionFeedback.reviewedByName}</strong>
+                          <span className="font-mono" style={{ fontSize: 11 }}>
+                            {formatDateTime(latestRevisionFeedback.reviewedAt)}
+                          </span>
+                        </div>
+                        <div>{latestRevisionFeedback.reviewComment}</div>
+                      </div>
+                    )}
+
                     {isMyAssignedTask &&
                       drawer.task.status !== 'IN_REVIEW' &&
                       drawer.task.status !== 'COMPLETED' &&
                       drawer.task.status !== 'CANCELLED' && (
                         <form onSubmit={handleSubmitWork} className="modal-form sub-panel">
-                          <h4 style={{ margin: 0 }}>Submit Work for Review</h4>
+                          <h4 style={{ margin: 0 }}>
+                            {drawer.task.status === 'REVISION_REQUIRED'
+                              ? 'Submit Updated Work'
+                              : 'Submit Work for Review'}
+                          </h4>
                           <div className="form-grid-2">
                             <div className="form-group">
                               <label>Deliverable Name *</label>
@@ -1610,9 +1823,10 @@ export default function TasksPage({ portal = 'admin' }) {
                             />
                           </div>
                           <div className="form-group">
-                            <label>Notes</label>
+                            <label>Submission Notes</label>
                             <textarea
                               rows={2}
+                              placeholder="Describe changes or deliverables..."
                               value={subForm.submissionNote}
                               onChange={(e) =>
                                 setSubForm({ ...subForm, submissionNote: e.target.value })
@@ -1620,7 +1834,7 @@ export default function TasksPage({ portal = 'admin' }) {
                             />
                           </div>
                           <button type="submit" className="btn-primary" disabled={submittingWork}>
-                            {submittingWork ? 'Submitting...' : 'Submit Work'}
+                            {submittingWork ? 'Submitting...' : 'Submit for Review'}
                           </button>
                         </form>
                       )}
@@ -1647,7 +1861,7 @@ export default function TasksPage({ portal = 'admin' }) {
                                 {formatEnum(sub.reviewStatus)}
                               </span>
                             </div>
-                            <div className="emp-secondary">
+                            <div className="emp-secondary font-mono">
                               By {sub.submittedByName} · {formatDateTime(sub.submittedAt)}
                             </div>
                             {sub.submissionNote && (
@@ -1690,21 +1904,23 @@ export default function TasksPage({ portal = 'admin' }) {
                                 <div style={{ display: 'flex', gap: 8 }}>
                                   <button
                                     type="button"
-                                    className="btn-sm"
-                                    disabled={reviewingId === sub.id}
-                                    onClick={() => handleReviewSubmission(sub.id, 'APPROVED')}
-                                  >
-                                    Approve
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn-sm danger"
+                                    className="btn-secondary"
+                                    style={{ flex: 1 }}
                                     disabled={reviewingId === sub.id}
                                     onClick={() =>
                                       handleReviewSubmission(sub.id, 'REVISION_REQUIRED')
                                     }
                                   >
                                     Request Revision
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn-success"
+                                    style={{ flex: 1 }}
+                                    disabled={reviewingId === sub.id}
+                                    onClick={() => handleReviewSubmission(sub.id, 'APPROVED')}
+                                  >
+                                    Approve Work
                                   </button>
                                 </div>
                               </div>

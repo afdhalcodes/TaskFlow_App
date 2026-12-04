@@ -4,17 +4,17 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  background: rgba(255, 255, 255, 0.04);
-  color: #e2e8f0;
+  padding: 7px 12px;
+  border-radius: var(--radius-DEFAULT);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-primary);
   font-size: 13px;
   cursor: pointer;
 }
 
 .task-check-pill input {
-  accent-color: #ffffff;
+  accent-color: var(--primary);
 }
 
 .task-title-line {
@@ -28,28 +28,27 @@
   font-size: 10.5px;
   font-weight: 600;
   padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(251, 191, 36, 0.14);
-  border: 1px solid rgba(251, 191, 36, 0.35);
-  color: #fde68a;
+  border-radius: 9999px;
+  background: var(--warning-container);
+  color: var(--on-warning-container);
 }
 
 .locked-box {
   padding: 20px;
-  border-radius: 14px;
-  background: rgba(251, 191, 36, 0.07);
-  border: 1px solid rgba(251, 191, 36, 0.25);
+  border-radius: var(--radius-lg);
+  background: var(--warning-container);
+  border: 1px solid rgba(245, 158, 11, 0.35);
 }
 
 .locked-box h3 {
   margin: 12px 0 8px;
-  color: #ffffff;
+  color: var(--text-primary);
 }
 
 .locked-box p {
   margin: 0 0 14px;
   font-size: 13.5px;
-  color: #e2e8f0;
+  color: var(--text-primary);
 }
 
 .drawer-locked-meta {
@@ -57,16 +56,16 @@
   flex-direction: column;
   gap: 6px;
   font-size: 12.5px;
-  color: #94a3b8;
+  color: var(--on-warning-container);
 }
 
 .drawer-tabs {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   padding: 4px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-DEFAULT);
+  background: var(--bg-app);
+  border: 1px solid var(--border-default);
   margin-bottom: 16px;
 }
 
@@ -78,9 +77,9 @@
 
 .sub-panel {
   padding: 16px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: var(--radius-DEFAULT);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
 }
 
 .resource-list {
@@ -91,9 +90,9 @@
 
 .resource-card {
   padding: 14px;
-  border-radius: 12px;
-  background: #0b0e16;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius-DEFAULT);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
 }
 
 .resource-card-top {
@@ -106,7 +105,7 @@
 .sub-note {
   margin: 8px 0;
   font-size: 13px;
-  color: #e2e8f0;
+  color: var(--text-primary);
 }
 
 .sub-links {
@@ -118,11 +117,12 @@
 
 .review-box {
   margin-top: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
+  padding: 10px 12px;
+  border-radius: var(--radius-DEFAULT);
+  background: var(--warning-container);
+  border: 1px solid rgba(245, 158, 11, 0.35);
   font-size: 12.5px;
-  color: #cbd5e1;
+  color: var(--on-warning-container);
 }
 
 .review-actions {
@@ -136,8 +136,32 @@
   width: 100%;
   padding: 8px 10px;
   font-size: 12.5px;
-  color: #f8fafc;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-DEFAULT);
+}
+
+/* Stitch Screen 10 Board + Inspector Split */
+.tasks-board-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 9fr) minmax(300px, 3fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.tasks-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-DEFAULT);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+}
+
+@media (max-width: 1180px) {
+  .tasks-board-layout {
+    grid-template-columns: 1fr;
+  }
 }

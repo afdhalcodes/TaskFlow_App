@@ -1,27 +1,60 @@
 :root {
-  --font-sans: 'Poppins', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Afacad Flux', 'Instrument Sans', system-ui, sans-serif;
+  --font-headline: 'Afacad Flux', 'Instrument Sans', system-ui, sans-serif;
+  --font-sans: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'Spline Sans Mono', ui-monospace, Consolas, monospace;
 
-  --bg-app: #080a0f;
-  --bg-surface: #0f131d;
-  --bg-elevated: #151b28;
-  --bg-hover: rgba(255, 255, 255, 0.05);
+  /* Stitch Dark SaaS Design Tokens */
+  --bg-app: #09090B;
+  --bg-sidebar: #0D0D10;
+  --bg-surface: #151518;
+  --bg-elevated: #1C1C21;
+  --bg-hover: #222228;
 
-  --border-subtle: rgba(255, 255, 255, 0.09);
-  --border-medium: rgba(255, 255, 255, 0.15);
-  --border-strong: rgba(255, 255, 255, 0.28);
+  --border-default: #29292F;
+  --border-subtle: #1F1F24;
+  --border-medium: #29292F;
+  --border-strong: #3A3A44;
 
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  --text-primary: #F5F5F5;
+  --text-secondary: #92929B;
+  --text-muted: #92929B;
 
-  --btn-white-bg: #ffffff;
-  --btn-white-text: #080a0f;
-  --btn-white-hover: #e2e8f0;
+  --primary: #FF8066;
+  --on-primary: #09090B;
+  --primary-container: #3E0500;
+  --on-primary-container: #FFB4A5;
 
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
+  --secondary: #F0528B;
+  --on-secondary: #09090B;
+  --secondary-container: #3F001B;
+  --on-secondary-container: #FFB1C5;
+
+  --gradient-accent: linear-gradient(90deg, #FF8066 0%, #F0528B 100%);
+  --gradient-brand: linear-gradient(135deg, #FF8066 0%, #F0528B 100%);
+
+  --success: #22C55E;
+  --success-container: #003915;
+  --on-success-container: #4AE176;
+
+  --warning: #F59E0B;
+  --warning-container: #472A00;
+  --on-warning-container: #FFB95F;
+
+  --danger: #EF4444;
+  --danger-container: #68000A;
+  --on-danger-container: #FFB3AD;
+
+  --btn-white-bg: #FF8066;
+  --btn-white-text: #09090B;
+  --btn-white-hover: #F0528B;
+
+  --radius-sm: 6px;
+  --radius-DEFAULT: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 9999px;
 
   font-family: var(--font-sans);
   line-height: 1.5;
@@ -41,10 +74,22 @@
 body {
   margin: 0;
   min-height: 100vh;
-  background:
-    radial-gradient(circle at 50% -10%, rgba(255, 255, 255, 0.06), transparent 45%),
-    var(--bg-app);
+  background-color: var(--bg-app);
   color: var(--text-primary);
+  font-family: var(--font-sans);
+}
+
+h1, h2, h3, .font-headline {
+  font-family: var(--font-headline);
+}
+
+code, .font-mono, .tabular-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 button,
@@ -54,13 +99,59 @@ textarea {
   font-family: inherit;
 }
 
-code {
-  font-family: ui-monospace, Consolas, monospace;
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+/* Shared Stitch Utility Classes */
+.stitch-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.stitch-progress-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--gradient-accent);
+  transition: width 0.25s ease-out;
+}
+
+.stitch-progress-fill.is-success {
+  background: var(--success);
+}
+
+.stitch-progress-fill.is-warning {
+  background: var(--warning);
+}
+
+.stitch-progress-fill.is-danger {
+  background: var(--danger);
+}
+
+.stitch-divider-row {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.stitch-divider-row:last-child {
+  border-bottom: none;
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
@@ -68,10 +159,10 @@ code {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
+  background: var(--border-default);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.24);
+  background: var(--border-strong);
 }

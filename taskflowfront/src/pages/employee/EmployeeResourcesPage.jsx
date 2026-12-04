@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
+import StitchIcon from '../../components/StitchIcon';
 import { projectService } from '../../services/projectService';
 import { resourceService } from '../../services/resourceService';
 import { submissionService } from '../../services/submissionService';
 import { taskService } from '../../services/taskService';
-import '../admin/DepartmentsPage.css';
+import '../clients/ClientsPage.css';
 
 function toSafeHref(url) {
   if (!url) return '#';
@@ -24,6 +25,7 @@ export default function EmployeeResourcesPage() {
   const [uploaded, setUploaded] = useState([]);
   const [tab, setTab] = useState('ALL'); // ALL | ATTACHED | UPLOADED
   const [search, setSearch] = useState('');
+  const [selectedRowKey, setSelectedRowKey] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [openedLink, setOpenedLink] = useState(null);
@@ -46,6 +48,8 @@ export default function EmployeeResourcesPage() {
               .then((list) =>
                 list.map((r) => ({
                   ...r,
+                  kind: 'ATTACHED',
+                  rowKey: `att-${r.id}`,
                   sourceType: 'TASK',
                   parentId: t.id,
                   parentTitle: t.title,
@@ -62,6 +66,8 @@ export default function EmployeeResourcesPage() {
               .then((list) =>
                 list.map((r) => ({
                   ...r,
+                  kind: 'ATTACHED',
+                  rowKey: `att-${r.id}`,
                   sourceType: 'PROJECT',
                   parentId: p.id,
                   parentTitle: p.name,
@@ -79,8 +85,11 @@ export default function EmployeeResourcesPage() {
                 subs.flatMap((sub) =>
                   (sub.resources || []).map((sr) => ({
                     ...sr,
+                    kind: 'UPLOADED',
+                    rowKey: `up-${sr.id}`,
                     taskId: t.id,
                     taskTitle: t.title,
+                    parentTitle: t.title,
                     clientName: t.clientName,
                     submissionNumber: sub.submissionNumber,
                     reviewStatus: sub.reviewStatus,
@@ -147,28 +156,32 @@ export default function EmployeeResourcesPage() {
     [uploaded, q]
   );
 
+  const combinedRows = useMemo(() => {
+    if (tab === 'ATTACHED') return filteredAttached;
+    if (tab === 'UPLOADED') return filteredUploaded;
+    return [...filteredAttached, ...filteredUploaded];
+  }, [tab, filteredAttached, filteredUploaded]);
+
+  const selectedItem = useMemo(() => {
+    if (combinedRows.length === 0) return null;
+    return combinedRows.find((r) => r.rowKey === selectedRowKey) || combinedRows[0];
+  }, [combinedRows, selectedRowKey]);
+
   return (
     <AdminLayout
       portal="employee"
-      title="Resources"
-      subtitle="Task & Project resources granted to you and deliverables you uploaded"
+      title="Project & Task Resources"
+      breadcrumb="Resources"
+      searchValue={search}
+      onSearchChange={setSearch}
+      searchPlaceholder="Search resources..."
       actions={
         <button type="button" className="btn-secondary" onClick={loadResources}>
-          Refresh
+          <StitchIcon name="refresh" size={16} />
+          <span>Refresh</span>
         </button>
       }
     >
-      <div className="kpi-grid">
-        <div className="kpi-card">
-          <span className="kpi-label">Task & Project Resources</span>
-          <strong className="kpi-value">{loading ? '—' : attached.length}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Uploaded Submissions</span>
-          <strong className="kpi-value">{loading ? '—' : uploaded.length}</strong>
-        </div>
-      </div>
-
       {openedLink && (
         <div className="alert success" role="status">
           <span>
@@ -177,7 +190,7 @@ export default function EmployeeResourcesPage() {
               href={toSafeHref(openedLink.resourceUrl)}
               target="_blank"
               rel="noreferrer"
-              style={{ color: '#ffffff' }}
+              style={{ color: 'inherit', fontWeight: 600 }}
             >
               Open Resource Link →
             </a>
@@ -197,154 +210,166 @@ export default function EmployeeResourcesPage() {
         </div>
       )}
 
-      <div className="panel-card">
-        <div className="toolbar">
-          <input
-            type="search"
-            className="search-input"
-            placeholder="Search resource, task, project, or client..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <div className="filter-pills">
-            {[
-              { id: 'ALL', label: 'All' },
-              { id: 'ATTACHED', label: `Attached (${filteredAttached.length})` },
-              { id: 'UPLOADED', label: `My Uploads (${filteredUploaded.length})` },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={`pill-btn ${tab === item.id ? 'active' : ''}`}
-                onClick={() => setTab(item.id)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+      {/* Filter Tabs */}
+      <div className="toolbar" style={{ marginBottom: 20 }}>
+        <div className="filter-pills">
+          {[
+            { id: 'ALL', label: `All (${filteredAttached.length + filteredUploaded.length})` },
+            { id: 'ATTACHED', label: `Accessible (${filteredAttached.length})` },
+            { id: 'UPLOADED', label: `My Uploads (${filteredUploaded.length})` },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`pill-btn ${tab === item.id ? 'active' : ''}`}
+              onClick={() => setTab(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
+      </div>
 
-        {loading ? (
-          <div className="empty-state">Loading resources...</div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-            {(tab === 'ALL' || tab === 'ATTACHED') && (
-              <div>
-                <h3 style={{ margin: '0 0 10px', color: '#ffffff', fontSize: 15 }}>
-                  Task & Project Resources
-                </h3>
-                {filteredAttached.length === 0 ? (
-                  <div className="empty-state">No task or project resources found.</div>
-                ) : (
-                  <div className="table-wrap">
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>Resource</th>
-                          <th>Task / Project</th>
-                          <th>Type · Category</th>
-                          <th>Access Window</th>
-                          <th className="col-actions">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredAttached.map((r) => (
-                          <tr key={r.id}>
-                            <td>
-                              <strong>{r.resourceName}</strong>
-                              <div className="dept-desc">{r.clientName || '—'}</div>
-                            </td>
-                            <td>
-                              {r.parentTitle}{' '}
-                              <span className="head-tag">{r.sourceType}</span>
-                            </td>
-                            <td>
-                              {r.resourceType} · {r.resourceCategory}
-                            </td>
-                            <td>
-                              {r.releaseAt ? `From ${formatDateTime(r.releaseAt)}` : 'Immediate'}
-                              {r.expiryAt ? ` · Until ${formatDateTime(r.expiryAt)}` : ''}
-                            </td>
-                            <td className="col-actions">
-                              <button
-                                type="button"
-                                className="btn-sm"
-                                onClick={() => handleOpenAttached(r)}
-                              >
-                                {r.accessibleNow ? 'Get Access Link' : 'Locked / Expired'}
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            )}
+      {/* 8/4 Split Layout matching Stitch Screen 12 */}
+      <div className="stitch-split-8-4">
+        <section className="table-wrap">
+          {loading ? (
+            <div className="empty-state">Loading resources...</div>
+          ) : combinedRows.length === 0 ? (
+            <div className="empty-state">No task or project resources found.</div>
+          ) : (
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Resource</th>
+                  <th>Type</th>
+                  <th>Linked To</th>
+                  <th>Access</th>
+                </tr>
+              </thead>
+              <tbody>
+                {combinedRows.map((item) => {
+                  const isSelected = selectedItem?.rowKey === item.rowKey;
+                  const isAttached = item.kind === 'ATTACHED';
+                  return (
+                    <tr
+                      key={item.rowKey}
+                      className={isSelected ? 'is-selected' : ''}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => setSelectedRowKey(item.rowKey)}
+                    >
+                      <td>
+                        <div className="dept-name">{item.resourceName}</div>
+                        <div className="dept-desc">
+                          {isAttached
+                            ? `${item.resourceCategory} · ${item.clientName || 'Workspace'}`
+                            : `Submission #${item.submissionNumber} · ${item.clientName || 'Task'}`}
+                        </div>
+                      </td>
+                      <td className="font-mono">{item.resourceType}</td>
+                      <td>{item.parentTitle}</td>
+                      <td>
+                        {isAttached ? (
+                          <span
+                            className={`status-badge ${
+                              item.accessibleNow ? 'active' : 'inactive'
+                            }`}
+                          >
+                            {item.accessibleNow ? 'Accessible' : 'Locked'}
+                          </span>
+                        ) : (
+                          <span className="kpi-badge warning">Uploaded</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </section>
 
-            {(tab === 'ALL' || tab === 'UPLOADED') && (
-              <div>
-                <h3 style={{ margin: '0 0 10px', color: '#ffffff', fontSize: 15 }}>
-                  My Uploaded Submission Resources
-                </h3>
-                {filteredUploaded.length === 0 ? (
-                  <div className="empty-state">You have not uploaded any submissions yet.</div>
-                ) : (
-                  <div className="table-wrap">
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>File / Deliverable</th>
-                          <th>Task</th>
-                          <th>Review Status</th>
-                          <th>Submitted</th>
-                          <th className="col-actions">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredUploaded.map((u) => (
-                          <tr key={u.id}>
-                            <td>
-                              <strong>{u.resourceName}</strong>
-                              <div className="dept-desc">{u.resourceType}</div>
-                            </td>
-                            <td>
-                              {u.taskTitle}
-                              <div className="dept-desc">{u.clientName}</div>
-                            </td>
-                            <td>{(u.reviewStatus || '').replace(/_/g, ' ')}</td>
-                            <td>{formatDateTime(u.submittedAt)}</td>
-                            <td className="col-actions">
-                              <div className="action-row">
-                                <a
-                                  href={toSafeHref(u.resourceUrl)}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="btn-sm"
-                                  style={{ textDecoration: 'none' }}
-                                >
-                                  Open File
-                                </a>
-                                <Link
-                                  to={`/employee/tasks?taskId=${u.taskId}`}
-                                  className="btn-sm"
-                                  style={{ textDecoration: 'none' }}
-                                >
-                                  Open Task
-                                </Link>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+        {/* Right Side Resource Details Card (Stitch Screen 12) */}
+        <aside className="stitch-side-panel">
+          {!selectedItem ? (
+            <div className="empty-state">Select a resource to inspect details.</div>
+          ) : (
+            <>
+              <header className="stitch-side-head">
+                <div>
+                  <span className="stitch-side-kicker">Resource Details</span>
+                  <h2 className="stitch-side-title">{selectedItem.resourceName}</h2>
+                </div>
+                <span className="parent-chip font-mono">{selectedItem.resourceType}</span>
+              </header>
+
+              <p className="stitch-side-desc">
+                {selectedItem.kind === 'ATTACHED'
+                  ? `Category: ${selectedItem.resourceCategory} · Linked to ${selectedItem.parentTitle}`
+                  : `Uploaded for ${selectedItem.taskTitle} · ${(selectedItem.reviewStatus || '').replace(/_/g, ' ')}`}
+              </p>
+
+              <div className="stitch-info-grid">
+                <div className="stitch-info-box">
+                  <span>Source</span>
+                  <strong>
+                    {selectedItem.kind === 'ATTACHED' ? selectedItem.sourceType : 'SUBMISSION'}
+                  </strong>
+                </div>
+                <div className="stitch-info-box">
+                  <span>Availability</span>
+                  <strong
+                    className={
+                      selectedItem.kind === 'ATTACHED'
+                        ? selectedItem.accessibleNow
+                          ? 'text-green'
+                          : 'text-danger-accent'
+                        : 'text-green'
+                    }
+                  >
+                    {selectedItem.kind === 'ATTACHED'
+                      ? selectedItem.expiryAt
+                        ? `Until ${formatDateTime(selectedItem.expiryAt)}`
+                        : selectedItem.accessibleNow
+                          ? 'Available Now'
+                          : 'Locked / Expired'
+                      : formatDateTime(selectedItem.submittedAt)}
+                  </strong>
+                </div>
               </div>
-            )}
-          </div>
-        )}
+
+              {selectedItem.kind === 'ATTACHED' ? (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ width: '100%' }}
+                  onClick={() => handleOpenAttached(selectedItem)}
+                >
+                  Open Resource
+                </button>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <a
+                    href={toSafeHref(selectedItem.resourceUrl)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-primary"
+                    style={{ width: '100%', textDecoration: 'none' }}
+                  >
+                    Open Uploaded File
+                  </a>
+                  <Link
+                    to={`/employee/tasks?taskId=${selectedItem.taskId}`}
+                    className="btn-secondary"
+                    style={{ width: '100%', textDecoration: 'none' }}
+                  >
+                    Open Task
+                  </Link>
+                </div>
+              )}
+            </>
+          )}
+        </aside>
       </div>
     </AdminLayout>
   );

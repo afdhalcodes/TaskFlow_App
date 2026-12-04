@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AdminLayout from '../../components/AdminLayout';
+import StitchIcon from '../../components/StitchIcon';
 import { useAuth } from '../../context/AuthContext';
+import { campaignService } from '../../services/campaignService';
 import { clientService } from '../../services/clientService';
 import { employeeService } from '../../services/employeeService';
 import './ClientsPage.css';
@@ -21,8 +23,10 @@ export default function ClientsPage({ portal = 'admin' }) {
   const { user } = useAuth();
 
   const [clients, setClients] = useState([]);
+  const [campaigns, setCampaigns] = useState([]);
   const [managers, setManagers] = useState([]);
   const [myProfile, setMyProfile] = useState(null);
+  const [selectedClientId, setSelectedClientId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
   const [banner, setBanner] = useState('');
@@ -75,11 +79,13 @@ export default function ClientsPage({ portal = 'admin' }) {
   const loadData = useCallback(async () => {
     setPageError('');
     try {
-      const [clientList, profile] = await Promise.all([
+      const [clientList, campList, profile] = await Promise.all([
         clientService.getAll(),
+        campaignService.getAll().catch(() => []),
         employeeService.getMyProfile().catch(() => null),
       ]);
       setClients(clientList);
+      setCampaigns(campList);
       setMyProfile(profile);
       await loadManagers(profile);
     } catch (err) {
@@ -100,6 +106,15 @@ export default function ClientsPage({ portal = 'admin' }) {
     },
     [isAdmin, user, myProfile]
   );
+
+  const campaignCountByClient = useMemo(() => {
+    const map = new Map();
+    for (const c of campaigns) {
+      if (!map.has(c.clientId)) map.set(c.clientId, []);
+      map.get(c.clientId).push(c);
+    }
+    return map;
+  }, [campaigns]);
 
   const filteredClients = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -123,6 +138,13 @@ export default function ClientsPage({ portal = 'admin' }) {
       );
     });
   }, [clients, search, statusFilter, managerFilter, myProfile]);
+
+  const selectedClient = useMemo(() => {
+    if (filteredClients.length === 0) return null;
+    return (
+      filteredClients.find((c) => c.id === selectedClientId) || filteredClients[0]
+    );
+  }, [filteredClients, selectedClientId]);
 
   const stats = useMemo(() => {
     const total = clients.length;
@@ -234,6 +256,7 @@ export default function ClientsPage({ portal = 'admin' }) {
           managerId: Number(form.managerId),
         });
         setBanner(`Client "${created.clientName}" created.`);
+        setSelectedClientId(created.id);
       } else {
         const updated = await clientService.update(formModal.client.id, basePayload);
         setBanner(`Client "${updated.clientName}" updated.`);
@@ -298,9 +321,7 @@ export default function ClientsPage({ portal = 'admin' }) {
         reassignModal.client.id,
         Number(nextManagerId)
       );
-      setBanner(
-        `Reassigned "${updated.clientName}" to ${updated.managerName}.`
-      );
+      setBanner(`Reassigned "${updated.clientName}" to ${updated.managerName}.`);
       setReassignModal({ open: false, client: null });
       await loadData();
     } catch (err) {
@@ -320,42 +341,25 @@ export default function ClientsPage({ portal = 'admin' }) {
     }
   };
 
+  const selectedCampaigns = selectedClient
+    ? campaignCountByClient.get(selectedClient.id) || []
+    : [];
+
   return (
     <AdminLayout
       portal={portal}
-      title="Clients"
-      subtitle={
-        isAdmin
-          ? 'Manage client workspaces, assigned managers, deadlines, and active status'
-          : 'Create clients, track client deadlines, and manage clients assigned to you'
-      }
+      title="Client Directory"
+      breadcrumb="Clients"
+      searchValue={search}
+      onSearchChange={setSearch}
+      searchPlaceholder="Search clients or managers..."
       actions={
         <button type="button" className="btn-primary" onClick={openCreateModal}>
-          + New Client
+          <StitchIcon name="add" size={18} />
+          <span>New Client</span>
         </button>
       }
     >
-      <div className="kpi-grid">
-        <div className="kpi-card">
-          <span className="kpi-label">Total Clients</span>
-          <strong className="kpi-value">{stats.total}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Active</span>
-          <strong className="kpi-value text-green">{stats.active}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Inactive</span>
-          <strong className="kpi-value text-muted">{stats.inactive}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">{isAdmin ? 'Account Managers' : 'Assigned to Me'}</span>
-          <strong className="kpi-value">
-            {isAdmin ? stats.uniqueManagers : stats.assignedToMe}
-          </strong>
-        </div>
-      </div>
-
       {banner && (
         <div className="alert success" role="status">
           <span>{banner}</span>
@@ -374,60 +378,57 @@ export default function ClientsPage({ portal = 'admin' }) {
         </div>
       )}
 
-      <div className="panel-card">
-        <div className="toolbar emp-toolbar">
-          <input
-            type="search"
-            className="search-input"
-            placeholder="Search client, contact person, email, phone, or manager..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-
-          <div className="emp-filters">
-            <select
-              aria-label="Filter by assigned manager"
-              className="filter-select"
-              value={managerFilter}
-              onChange={(e) => setManagerFilter(e.target.value)}
+      {/* Filter Bar matching Stitch Screen 06 */}
+      <div className="toolbar" style={{ marginBottom: 20 }}>
+        <div className="filter-pills" role="group" aria-label="Status filter">
+          {[
+            { key: 'ALL', label: `All Clients (${stats.total})` },
+            { key: 'ACTIVE', label: `Active (${stats.active})` },
+            { key: 'INACTIVE', label: `Inactive (${stats.inactive})` },
+          ].map((st) => (
+            <button
+              key={st.key}
+              type="button"
+              className={`pill-btn ${statusFilter === st.key ? 'active' : ''}`}
+              onClick={() => setStatusFilter(st.key)}
             >
-              <option value="ALL">All Managers</option>
-              {myProfile && <option value="MINE">Assigned to Me</option>}
-              {managers.map((m) => (
-                <option key={m.employeeId} value={m.employeeId}>
-                  {m.fullName}
-                </option>
-              ))}
-            </select>
-
-            <div className="filter-pills" role="group" aria-label="Status filter">
-              {['ALL', 'ACTIVE', 'INACTIVE'].map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  className={`pill-btn ${statusFilter === st ? 'active' : ''}`}
-                  onClick={() => setStatusFilter(st)}
-                >
-                  {st === 'ALL' ? 'All' : st === 'ACTIVE' ? 'Active' : 'Inactive'}
-                </button>
-              ))}
-            </div>
-          </div>
+              {st.label}
+            </button>
+          ))}
         </div>
 
-        {loading ? (
-          <div className="empty-state">Loading clients...</div>
-        ) : filteredClients.length === 0 ? (
-          <div className="empty-state">No clients match your filter.</div>
-        ) : (
-          <div className="table-wrap">
+        <div className="emp-filters">
+          <select
+            aria-label="Filter by assigned manager"
+            className="filter-select"
+            value={managerFilter}
+            onChange={(e) => setManagerFilter(e.target.value)}
+          >
+            <option value="ALL">All Managers</option>
+            {myProfile && <option value="MINE">Assigned to Me</option>}
+            {managers.map((m) => (
+              <option key={m.employeeId} value={m.employeeId}>
+                {m.fullName}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* 8/4 Split Layout matching Stitch Screen 06 */}
+      <div className="stitch-split-8-4">
+        <section className="table-wrap">
+          {loading ? (
+            <div className="empty-state">Loading clients...</div>
+          ) : filteredClients.length === 0 ? (
+            <div className="empty-state">No clients match your filter.</div>
+          ) : (
             <table className="data-table">
               <thead>
                 <tr>
                   <th>Client</th>
-                  <th>Primary Contact</th>
-                  <th>Assigned Manager</th>
-                  <th>Deadline</th>
+                  <th>Manager</th>
+                  <th>Campaigns</th>
                   <th>Status</th>
                   <th className="col-actions">Actions</th>
                 </tr>
@@ -437,73 +438,56 @@ export default function ClientsPage({ portal = 'admin' }) {
                   const editable = canModifyClient(client);
                   const isMine =
                     myProfile && client.managerProfileId === myProfile.employeeId;
+                  const isSelected = selectedClient?.id === client.id;
+                  const clientCamps = campaignCountByClient.get(client.id) || [];
                   return (
-                    <tr key={client.id}>
+                    <tr
+                      key={client.id}
+                      className={isSelected ? 'is-selected' : ''}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => setSelectedClientId(client.id)}
+                    >
                       <td>
                         <div className="dept-name">{client.clientName}</div>
                         <div className="dept-desc">
-                          {client.description || (
-                            <span className="muted-italic">No description</span>
-                          )}
-                        </div>
-                      </td>
-                      <td>
-                        <div className="head-name">{client.contactPerson}</div>
-                        <div className="contact-sub">
-                          {[client.email, client.phone].filter(Boolean).join(' · ') || '—'}
+                          {client.description || client.contactPerson}
                         </div>
                       </td>
                       <td>
                         <span>{client.managerName}</span>
                         {isMine && <span className="head-tag">You</span>}
                       </td>
-                      <td>{client.deadlineDate || <span className="muted-italic">—</span>}</td>
+                      <td className="font-mono tabular-nums">{clientCamps.length}</td>
                       <td>
                         <span className={`status-badge ${client.active ? 'active' : 'inactive'}`}>
                           {client.active ? 'Active' : 'Inactive'}
                         </span>
                       </td>
-                      <td className="col-actions">
+                      <td className="col-actions" onClick={(e) => e.stopPropagation()}>
                         <div className="action-row">
                           <button
                             type="button"
-                            className="btn-sm"
+                            className="btn-icon-only"
+                            title="View Full Details"
+                            aria-label={`View ${client.clientName}`}
                             onClick={() => openDetails(client)}
                           >
-                            View
+                            <StitchIcon name="visibility" size={18} />
                           </button>
                           <button
                             type="button"
-                            className="btn-sm"
+                            className="btn-icon-only"
                             disabled={!editable}
-                            title={!editable ? 'Only Admin or the assigned Manager can edit' : ''}
+                            title={
+                              editable
+                                ? `Edit ${client.clientName}`
+                                : 'Only Admin or assigned Manager can edit'
+                            }
+                            aria-label={`Edit ${client.clientName}`}
                             onClick={() => openEditModal(client)}
                           >
-                            Edit
+                            <StitchIcon name="edit" size={18} />
                           </button>
-                          <button
-                            type="button"
-                            className="btn-sm"
-                            disabled={!editable}
-                            title={!editable ? 'Only Admin or the assigned Manager can reassign' : ''}
-                            onClick={() => openReassignModal(client)}
-                          >
-                            Reassign
-                          </button>
-                          {isAdmin && (
-                            <button
-                              type="button"
-                              className={`btn-sm ${client.active ? 'btn-warn' : 'btn-ok'}`}
-                              disabled={togglingId === client.id}
-                              onClick={() => handleToggleStatus(client)}
-                            >
-                              {togglingId === client.id
-                                ? 'Updating...'
-                                : client.active
-                                  ? 'Deactivate'
-                                  : 'Activate'}
-                            </button>
-                          )}
                         </div>
                       </td>
                     </tr>
@@ -511,8 +495,114 @@ export default function ClientsPage({ portal = 'admin' }) {
                 })}
               </tbody>
             </table>
-          </div>
-        )}
+          )}
+        </section>
+
+        {/* Right Side Details Panel */}
+        <aside className="stitch-side-panel">
+          {!selectedClient ? (
+            <div className="empty-state" style={{ padding: '28px 12px' }}>
+              Select a client row to inspect details.
+            </div>
+          ) : (
+            <>
+              <header className="stitch-side-head">
+                <div>
+                  <span className="stitch-side-kicker">Selected Client</span>
+                  <h2 className="stitch-side-title">{selectedClient.clientName}</h2>
+                </div>
+                <span
+                  className={`status-badge ${selectedClient.active ? 'active' : 'inactive'}`}
+                >
+                  {selectedClient.active ? 'Active' : 'Inactive'}
+                </span>
+              </header>
+
+              <p className="stitch-side-desc">
+                {selectedClient.description || 'No account overview provided.'}
+              </p>
+
+              <div className="stitch-info-grid">
+                <div className="stitch-info-box">
+                  <span>Assigned Manager</span>
+                  <strong>{selectedClient.managerName}</strong>
+                </div>
+                <div className="stitch-info-box">
+                  <span>Active Campaigns</span>
+                  <strong className="font-mono tabular-nums">
+                    {selectedCampaigns.length} Campaigns
+                  </strong>
+                </div>
+                <div className="stitch-info-box">
+                  <span>Primary Contact</span>
+                  <strong>{selectedClient.contactPerson}</strong>
+                </div>
+                <div className="stitch-info-box">
+                  <span>Deadline</span>
+                  <strong className="font-mono tabular-nums">
+                    {selectedClient.deadlineDate || '—'}
+                  </strong>
+                </div>
+              </div>
+
+              <div>
+                <div className="detail-label" style={{ marginBottom: 8 }}>
+                  Associated Campaigns
+                </div>
+                {selectedCampaigns.length === 0 ? (
+                  <div className="emp-secondary">No campaigns linked yet.</div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {selectedCampaigns.slice(0, 4).map((camp) => (
+                      <div key={camp.id} className="pinned-row" style={{ padding: '10px 12px' }}>
+                        <strong style={{ fontSize: 13 }}>{camp.name}</strong>
+                        <span className="font-mono" style={{ fontSize: 11.5 }}>
+                          {camp.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ flex: 1 }}
+                  disabled={!canModifyClient(selectedClient)}
+                  onClick={() => openEditModal(selectedClient)}
+                >
+                  Edit Client
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ flex: 1 }}
+                  disabled={!canModifyClient(selectedClient)}
+                  onClick={() => openReassignModal(selectedClient)}
+                >
+                  Reassign
+                </button>
+              </div>
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  className={`btn-sm ${selectedClient.active ? 'btn-warn' : 'btn-ok'}`}
+                  disabled={togglingId === selectedClient.id}
+                  onClick={() => handleToggleStatus(selectedClient)}
+                >
+                  {togglingId === selectedClient.id
+                    ? 'Updating...'
+                    : selectedClient.active
+                      ? 'Deactivate Client'
+                      : 'Activate Client'}
+                </button>
+              )}
+            </>
+          )}
+        </aside>
       </div>
 
       {/* Create / Edit Client Modal */}

@@ -12,22 +12,23 @@
 }
 
 .filter-select {
-  padding: 9px 12px;
+  padding: 7px 12px;
   font-size: 13px;
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
-  color: #f8fafc;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-DEFAULT);
+  background: var(--bg-surface);
+  color: var(--text-primary);
   outline: none;
+  transition: border-color 120ms ease-out;
 }
 
 .filter-select option {
-  background: #101521;
-  color: #f8fafc;
+  background: var(--bg-surface);
+  color: var(--text-primary);
 }
 
 .filter-select:focus {
-  border-color: rgba(255, 255, 255, 0.35);
+  border-color: var(--primary);
 }
 
 .emp-primary {
@@ -37,21 +38,23 @@
 }
 
 .emp-primary strong {
-  color: #ffffff;
+  color: var(--text-primary);
 }
 
 .emp-code {
-  font-size: 11px;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .emp-secondary {
-  font-size: 12px;
-  color: #94a3b8;
+  font-size: 12.5px;
+  color: var(--text-muted);
   margin-top: 2px;
 }
 
@@ -63,46 +66,46 @@
 
 .role-chip {
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
   padding: 2px 9px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
-  color: #e2e8f0;
+  border-radius: 9999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  color: var(--text-primary);
 }
 
 .role-chip.role_admin {
-  background: rgba(248, 113, 113, 0.14);
-  border-color: rgba(248, 113, 113, 0.32);
-  color: #fca5a5;
+  background: var(--primary-container);
+  border-color: transparent;
+  color: var(--on-primary-container);
 }
 
 .role-chip.role_manager {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.25);
-  color: #ffffff;
+  background: var(--secondary-container);
+  border-color: transparent;
+  color: var(--on-secondary-container);
 }
 
 .role-chip.role_team_lead {
-  background: rgba(251, 191, 36, 0.12);
-  border-color: rgba(251, 191, 36, 0.3);
-  color: #fde68a;
+  background: var(--warning-container);
+  border-color: transparent;
+  color: var(--on-warning-container);
 }
 
 .role-chip.role_employee {
-  background: rgba(56, 189, 248, 0.12);
-  border-color: rgba(56, 189, 248, 0.28);
-  color: #bae6fd;
+  background: var(--bg-elevated);
+  border-color: var(--border-default);
+  color: var(--text-primary);
 }
 
 .dept-chip {
   font-size: 11px;
   font-weight: 500;
   padding: 2px 8px;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #cbd5e1;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  color: var(--text-muted);
 }
 
 .status-stack {
@@ -114,18 +117,11 @@
 
 .temp-pwd-badge {
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
   padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(251, 191, 36, 0.14);
-  border: 1px solid rgba(251, 191, 36, 0.3);
-  color: #fde68a;
-}
-
-.alert.warning {
-  background: rgba(251, 191, 36, 0.12);
-  border: 1px solid rgba(251, 191, 36, 0.3);
-  color: #fde68a;
+  border-radius: 9999px;
+  background: var(--warning-container);
+  color: var(--on-warning-container);
 }
 
 .form-grid-2 {
@@ -137,18 +133,18 @@
 .form-group {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 .form-group label {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
-  color: #cbd5e1;
+  color: var(--text-primary);
 }
 
 .field-error {
   font-size: 12px;
-  color: #fca5a5;
+  color: var(--on-danger-container);
 }
 
 .checkbox-grid {
@@ -162,25 +158,25 @@
   align-items: center;
   gap: 7px;
   padding: 7px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  border-radius: 9px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-DEFAULT);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  background: rgba(255, 255, 255, 0.04);
-  color: #e2e8f0;
-  transition: border-color 0.15s, background-color 0.15s;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  transition: border-color 120ms ease-out, background-color 120ms ease-out;
 }
 
 .checkbox-pill:hover {
-  border-color: rgba(255, 255, 255, 0.28);
-  background: rgba(255, 255, 255, 0.07);
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
 }
 
 .checkbox-pill input {
   width: auto;
   margin: 0;
-  accent-color: #ffffff;
+  accent-color: var(--primary);
 }
 
 .detail-grid {
@@ -188,15 +184,27 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px 22px;
   font-size: 13.5px;
-  color: #f8fafc;
+  color: var(--text-primary);
 }
 
 .detail-label {
   display: block;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 500;
-  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: var(--text-muted);
   margin-bottom: 4px;
+}
+
+.detail-card-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-DEFAULT);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 @media (max-width: 640px) {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AdminLayout from '../../components/AdminLayout';
 import NodeResourcesPanel from '../../components/NodeResourcesPanel';
+import StitchIcon from '../../components/StitchIcon';
 import { useAuth } from '../../context/AuthContext';
 import { campaignService } from '../../services/campaignService';
 import { clientService } from '../../services/clientService';
@@ -139,7 +140,6 @@ export default function DeliverablesPage({ portal = 'admin' }) {
     [isEmployeePortal, isAdmin, myProfile, clientById, campaignById, projectById]
   );
 
-  // Parent options allowed for creating deliverables (Client, Campaign, or Project in user's branch)
   const parentOptions = useMemo(() => {
     if (!canCreateScope) return [];
     const activeClientIds = new Set(clients.filter((c) => c.active).map((c) => c.id));
@@ -187,11 +187,14 @@ export default function DeliverablesPage({ portal = 'admin' }) {
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [deliverables]);
 
-  const taskCountByDeliverable = useMemo(() => {
+  const taskStatsByDeliverable = useMemo(() => {
     const map = new Map();
     for (const t of tasks) {
       if (t.parentType === 'DELIVERABLE') {
-        map.set(t.parentNodeId, (map.get(t.parentNodeId) || 0) + 1);
+        const cur = map.get(t.parentNodeId) || { total: 0, completed: 0 };
+        cur.total += 1;
+        if (t.status === 'COMPLETED') cur.completed += 1;
+        map.set(t.parentNodeId, cur);
       }
     }
     return map;
@@ -213,14 +216,6 @@ export default function DeliverablesPage({ portal = 'admin' }) {
       );
     });
   }, [deliverables, search, clientFilter, statusFilter, managerFilter, getParentName]);
-
-  const stats = useMemo(() => {
-    const total = filteredDeliverables.length;
-    const inProgress = filteredDeliverables.filter((d) => d.status === 'IN_PROGRESS').length;
-    const inReview = filteredDeliverables.filter((d) => d.status === 'IN_REVIEW').length;
-    const completed = filteredDeliverables.filter((d) => d.status === 'COMPLETED').length;
-    return { total, inProgress, inReview, completed };
-  }, [filteredDeliverables]);
 
   const selectedCanEditDetails = Boolean(
     drawer.deliverable &&
@@ -381,19 +376,14 @@ export default function DeliverablesPage({ portal = 'admin' }) {
     }
   };
 
-  const subtitle = isAdmin
-    ? 'Manage all deliverables across clients, campaigns, and projects'
-    : isManagerRole
-      ? 'Deliverables within your client, campaign, and project branches'
-      : isLeadRole
-        ? 'Deliverables in your campaign/project branches and deliverables you lead'
-        : 'Read-only view of deliverables containing your assigned tasks';
-
   return (
     <AdminLayout
       portal={portal}
       title="Deliverables"
-      subtitle={subtitle}
+      breadcrumb="Deliverables"
+      searchValue={search}
+      onSearchChange={setSearch}
+      searchPlaceholder="Search deliverables..."
       actions={
         canCreateScope && (
           <button
@@ -407,30 +397,12 @@ export default function DeliverablesPage({ portal = 'admin' }) {
             }
             onClick={openCreateModal}
           >
-            + New Deliverable
+            <StitchIcon name="add" size={18} />
+            <span>New Deliverable</span>
           </button>
         )
       }
     >
-      <div className="kpi-grid">
-        <div className="kpi-card">
-          <span className="kpi-label">Visible Deliverables</span>
-          <strong className="kpi-value">{stats.total}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">In Progress</span>
-          <strong className="kpi-value">{stats.inProgress}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">In Review</span>
-          <strong className="kpi-value">{stats.inReview}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Completed</span>
-          <strong className="kpi-value text-green">{stats.completed}</strong>
-        </div>
-      </div>
-
       {canCreateScope && !loading && parentOptions.length === 0 && (
         <div className="alert warning" role="status">
           <span>
@@ -461,111 +433,109 @@ export default function DeliverablesPage({ portal = 'admin' }) {
         </div>
       )}
 
-      <div className="panel-card">
-        <div className="toolbar emp-toolbar">
-          <input
-            type="search"
-            className="search-input"
-            placeholder="Search deliverable name, parent, client, or lead..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-
-          <div className="emp-filters">
-            <select
-              aria-label="Filter by client"
-              className="filter-select"
-              value={clientFilter}
-              onChange={(e) => setClientFilter(e.target.value)}
+      {/* Filter Bar */}
+      <div className="toolbar" style={{ marginBottom: 20 }}>
+        <div className="filter-pills">
+          {[
+            { id: 'ALL', label: `All (${deliverables.length})` },
+            { id: 'IN_PROGRESS', label: 'In Progress' },
+            { id: 'IN_REVIEW', label: 'In Review' },
+            { id: 'COMPLETED', label: 'Completed' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={`pill-btn ${statusFilter === tab.id ? 'active' : ''}`}
+              onClick={() => setStatusFilter(tab.id)}
             >
-              <option value="ALL">All Clients</option>
-              {uniqueClientsInList.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Filter by status"
-              className="filter-select"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="ALL">All Statuses</option>
-              {DELIVERABLE_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {formatEnum(s)}
-                </option>
-              ))}
-            </select>
-
-            {!isEmployeePortal && (
-              <select
-                aria-label="Filter by lead"
-                className="filter-select"
-                value={managerFilter}
-                onChange={(e) => setManagerFilter(e.target.value)}
-              >
-                <option value="ALL">All Leads</option>
-                {uniqueManagersInList.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
+              {tab.label}
+            </button>
+          ))}
         </div>
 
+        <div className="emp-filters">
+          <select
+            aria-label="Filter by client"
+            className="filter-select"
+            value={clientFilter}
+            onChange={(e) => setClientFilter(e.target.value)}
+          >
+            <option value="ALL">All Clients</option>
+            {uniqueClientsInList.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+
+          {!isEmployeePortal && (
+            <select
+              aria-label="Filter by lead"
+              className="filter-select"
+              value={managerFilter}
+              onChange={(e) => setManagerFilter(e.target.value)}
+            >
+              <option value="ALL">All Leads</option>
+              {uniqueManagersInList.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      </div>
+
+      {/* Stitch Deliverables Table (Screen 09) */}
+      <div className="table-wrap">
         {loading ? (
           <div className="empty-state">Loading deliverables...</div>
         ) : filteredDeliverables.length === 0 ? (
           <div className="empty-state">No deliverables match your filters.</div>
         ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Deliverable</th>
-                  <th>Parent</th>
-                  <th>Lead</th>
-                  <th>Status</th>
-                  <th>Start / Due</th>
-                  <th>Tasks</th>
-                  <th className="col-actions">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredDeliverables.map((d) => (
-                  <tr key={d.id}>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Deliverable</th>
+                <th>Parent</th>
+                <th>Manager</th>
+                <th>Tasks</th>
+                <th>Deadline</th>
+                <th>Status</th>
+                <th className="col-actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredDeliverables.map((d) => {
+                const tStats = taskStatsByDeliverable.get(d.id) || { total: 0, completed: 0 };
+                return (
+                  <tr
+                    key={d.id}
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => openDrawer(d)}
+                  >
                     <td>
-                      <strong>{d.name}</strong>
-                      <div className="emp-secondary">{d.clientName}</div>
+                      <div className="dept-name">{d.name}</div>
+                      <div className="dept-desc">
+                        {d.description || d.clientName}
+                      </div>
                     </td>
-                    <td>
-                      <span className="parent-chip">{d.parentType}</span>{' '}
-                      <span className="emp-secondary">{getParentName(d)}</span>
+                    <td className="text-muted">
+                      {getParentName(d)}
                     </td>
-                    <td>
-                      <div>{d.managerName}</div>
-                      <div className="emp-secondary">by @{d.createdByUsername}</div>
+                    <td>{d.managerName}</td>
+                    <td className="font-mono tabular-nums">
+                      {tStats.completed} / {tStats.total}
+                    </td>
+                    <td className="font-mono tabular-nums text-muted">
+                      {d.dueDate || '—'}
                     </td>
                     <td>
                       <span className={`ws-status ${statusTone(d.status)}`}>
                         {formatEnum(d.status)}
                       </span>
                     </td>
-                    <td>
-                      <div className="emp-secondary">Start: {d.startDate || '—'}</div>
-                      <div className="emp-secondary">Due: {d.dueDate || '—'}</div>
-                    </td>
-                    <td>
-                      <span className="emp-secondary">
-                        {taskCountByDeliverable.get(d.id) || 0} tasks
-                      </span>
-                    </td>
-                    <td className="col-actions">
+                    <td className="col-actions" onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
                         className="btn-sm"
@@ -575,10 +545,10 @@ export default function DeliverablesPage({ portal = 'admin' }) {
                       </button>
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                );
+              })}
+            </tbody>
+          </table>
         )}
       </div>
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
+import StitchIcon from '../../components/StitchIcon';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import {
@@ -81,7 +82,7 @@ export default function NotificationsPage({ portal = 'admin' }) {
   const [error, setError] = useState('');
   const [banner, setBanner] = useState('');
 
-  // Overdue escalation "Take Action / Reassign with Comment" modal
+  // Overdue escalation modal
   const [actionModal, setActionModal] = useState({
     open: false,
     notification: null,
@@ -124,7 +125,6 @@ export default function NotificationsPage({ portal = 'admin' }) {
     loadNotifications();
   }, [loadNotifications]);
 
-  // Live SSE updates on NotificationsPage
   useEffect(() => {
     const unsubscribe = subscribeToNotificationStream({
       onNotification: (incoming) => {
@@ -316,36 +316,17 @@ export default function NotificationsPage({ portal = 'admin' }) {
   return (
     <AdminLayout
       portal={portal}
-      title="Notifications"
-      subtitle="Live task escalations, completions, priority alerts, assignments, and profile requests"
+      title="Notification Center"
+      breadcrumb="Notifications"
       actions={
         counts.unread > 0 && (
           <button type="button" className="btn-secondary" onClick={handleMarkAllRead}>
-            Mark All Read ({counts.unread})
+            <StitchIcon name="done_all" size={16} />
+            <span>Mark All Read ({counts.unread})</span>
           </button>
         )
       }
     >
-      <div className="kpi-grid">
-        <div className="kpi-card">
-          <span className="kpi-label">Loaded</span>
-          <strong className="kpi-value">{counts.total}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Unread</span>
-          <strong className="kpi-value">{counts.unread}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Action Required</span>
-          <strong
-            className="kpi-value"
-            style={{ color: counts.actionRequired ? '#fca5a5' : '#ffffff' }}
-          >
-            {counts.actionRequired}
-          </strong>
-        </div>
-      </div>
-
       {banner && (
         <div className="alert success" role="status">
           <span>{banner}</span>
@@ -364,29 +345,31 @@ export default function NotificationsPage({ portal = 'admin' }) {
         </div>
       )}
 
-      <div className="panel-card">
-        <div className="toolbar">
-          <div className="filter-pills">
-            {[
-              { id: 'ALL', label: 'All' },
-              { id: 'UNREAD', label: 'Unread' },
-              { id: 'ACTION', label: 'Action Required' },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                className={`pill-btn ${filterMode === tab.id ? 'active' : ''}`}
-                onClick={() => setFilterMode(tab.id)}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-          <button type="button" className="btn-sm" onClick={loadNotifications}>
-            Refresh
-          </button>
+      {/* Filter Tabs matching Stitch Screen 14 */}
+      <div className="toolbar" style={{ marginBottom: 20 }}>
+        <div className="filter-pills">
+          {[
+            { id: 'ALL', label: `All Activity (${counts.total})` },
+            { id: 'UNREAD', label: `Unread (${counts.unread})` },
+            { id: 'ACTION', label: `Action Required (${counts.actionRequired})` },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={`pill-btn ${filterMode === tab.id ? 'active' : ''}`}
+              onClick={() => setFilterMode(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
+        <button type="button" className="btn-sm" onClick={loadNotifications}>
+          Refresh
+        </button>
+      </div>
 
+      {/* Stitch Notification List Card */}
+      <div className="panel-card" style={{ padding: 0, overflow: 'hidden' }}>
         {loading ? (
           <div className="empty-state">Loading notifications...</div>
         ) : displayedNotifications.length === 0 ? (
@@ -401,6 +384,12 @@ export default function NotificationsPage({ portal = 'admin' }) {
                 n.referenceId &&
                 pendingProfileRequests[n.referenceId];
 
+              const dotColor = n.actionRequired
+                ? 'var(--danger)'
+                : !n.read
+                  ? 'var(--warning)'
+                  : 'var(--success)';
+
               return (
                 <div
                   key={n.id}
@@ -410,10 +399,15 @@ export default function NotificationsPage({ portal = 'admin' }) {
                 >
                   <div className="notif-card-head">
                     <div className="notif-card-badges">
+                      <span
+                        className="stitch-activity-dot"
+                        style={{ background: dotColor, marginTop: 0 }}
+                        aria-hidden="true"
+                      />
+                      <h3 className="notif-card-title">{n.title}</h3>
                       <span className={`ws-status ${notificationTone(n.type)}`}>
                         {formatEnum(n.type)}
                       </span>
-                      {!n.read && <span className="notif-unread-pill">Unread</span>}
                       {n.actionRequired && !n.actionTaken && (
                         <span className="overdue-pill">Action Required</span>
                       )}
@@ -421,14 +415,27 @@ export default function NotificationsPage({ portal = 'admin' }) {
                         <span className="ws-status tone-green">Action Taken</span>
                       )}
                     </div>
-                    <span className="emp-secondary">
-                      {n.actorName ? `By ${n.actorName} · ` : ''}
-                      {formatDateTime(n.createdAt)}
-                    </span>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <span className="emp-secondary font-mono">
+                        {formatDateTime(n.createdAt)}
+                      </span>
+                      {!n.read && (
+                        <button
+                          type="button"
+                          className="btn-sm"
+                          onClick={() => handleMarkRead(n.id)}
+                        >
+                          Mark read
+                        </button>
+                      )}
+                    </div>
                   </div>
 
-                  <h3 className="notif-card-title">{n.title}</h3>
-                  <p className="notif-card-message">{n.message}</p>
+                  <p className="notif-card-message">
+                    {n.actorName ? `${n.actorName} · ` : ''}
+                    {n.message}
+                  </p>
 
                   {pendingProfile && !n.actionTaken && (
                     <div className="notif-inline-diff">
@@ -481,13 +488,13 @@ export default function NotificationsPage({ portal = 'admin' }) {
                         />
                         <button
                           type="button"
-                          className="btn-sm"
+                          className="btn-sm btn-ok"
                           disabled={reviewingProfileId === pendingProfile.id}
                           onClick={() =>
                             handleReviewProfileRequest(pendingProfile.id, true)
                           }
                         >
-                          Accept & Apply
+                          Accept &amp; Apply
                         </button>
                         <button
                           type="button"
@@ -497,46 +504,42 @@ export default function NotificationsPage({ portal = 'admin' }) {
                             handleReviewProfileRequest(pendingProfile.id, false)
                           }
                         >
-                          Request Correction (Decline)
+                          Request Correction
                         </button>
                       </div>
                     </div>
                   )}
 
-                  <div className="notif-card-actions">
-                    {n.type === 'TASK_OVERDUE_ESCALATION' &&
+                  {(deepLink ||
+                    (n.type === 'TASK_OVERDUE_ESCALATION' &&
                       n.actionRequired &&
                       !n.actionTaken &&
-                      n.referenceId && (
-                        <button
-                          type="button"
-                          className="btn-primary btn-xs"
-                          onClick={() => openOverdueActionModal(n)}
+                      n.referenceId)) && (
+                    <div className="notif-card-actions">
+                      {n.type === 'TASK_OVERDUE_ESCALATION' &&
+                        n.actionRequired &&
+                        !n.actionTaken &&
+                        n.referenceId && (
+                          <button
+                            type="button"
+                            className="btn-primary"
+                            onClick={() => openOverdueActionModal(n)}
+                          >
+                            Take Action / Reassign with Comment
+                          </button>
+                        )}
+
+                      {deepLink && (
+                        <Link
+                          to={deepLink.to}
+                          className="btn-sm"
+                          style={{ textDecoration: 'none' }}
                         >
-                          Take Action / Reassign with Comment
-                        </button>
+                          {deepLink.label}
+                        </Link>
                       )}
-
-                    {deepLink && (
-                      <Link
-                        to={deepLink.to}
-                        className="btn-sm"
-                        style={{ textDecoration: 'none' }}
-                      >
-                        {deepLink.label}
-                      </Link>
-                    )}
-
-                    {!n.read && (
-                      <button
-                        type="button"
-                        className="btn-sm"
-                        onClick={() => handleMarkRead(n.id)}
-                      >
-                        Mark Read
-                      </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               );
             })}

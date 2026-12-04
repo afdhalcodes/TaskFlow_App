@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AdminLayout from '../../components/AdminLayout';
 import NodeResourcesPanel from '../../components/NodeResourcesPanel';
+import StitchIcon from '../../components/StitchIcon';
 import { useAuth } from '../../context/AuthContext';
 import { campaignService } from '../../services/campaignService';
 import { clientService } from '../../services/clientService';
@@ -14,6 +15,7 @@ import {
   formatOptionWithRole,
   statusTone,
 } from '../../utils/hierarchyHelpers';
+import '../clients/ClientsPage.css';
 import '../tasks/TasksPage.css';
 
 export default function CampaignsPage({ portal = 'admin' }) {
@@ -127,18 +129,19 @@ export default function CampaignsPage({ portal = 'admin' }) {
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [campaigns]);
 
-  const childCountsByCampaign = useMemo(() => {
+  const childStatsByCampaign = useMemo(() => {
     const map = new Map();
     for (const p of projects) {
       if (p.parentType === 'CAMPAIGN') {
-        const cur = map.get(p.parentNodeId) || { projects: 0, deliverables: 0 };
+        const cur = map.get(p.parentNodeId) || { projects: 0, completedProjects: 0, deliverables: 0 };
         cur.projects += 1;
+        if (p.status === 'COMPLETED') cur.completedProjects += 1;
         map.set(p.parentNodeId, cur);
       }
     }
     for (const d of deliverables) {
       if (d.parentType === 'CAMPAIGN') {
-        const cur = map.get(d.parentNodeId) || { projects: 0, deliverables: 0 };
+        const cur = map.get(d.parentNodeId) || { projects: 0, completedProjects: 0, deliverables: 0 };
         cur.deliverables += 1;
         map.set(d.parentNodeId, cur);
       }
@@ -162,13 +165,14 @@ export default function CampaignsPage({ portal = 'admin' }) {
     });
   }, [campaigns, search, clientFilter, statusFilter, managerFilter]);
 
-  const stats = useMemo(() => {
-    const total = filteredCampaigns.length;
-    const active = filteredCampaigns.filter((c) => c.status === 'ACTIVE').length;
-    const planned = filteredCampaigns.filter((c) => c.status === 'PLANNED').length;
-    const completed = filteredCampaigns.filter((c) => c.status === 'COMPLETED').length;
-    return { total, active, planned, completed };
-  }, [filteredCampaigns]);
+  const counts = useMemo(() => {
+    return {
+      all: campaigns.length,
+      active: campaigns.filter((c) => c.status === 'ACTIVE').length,
+      planned: campaigns.filter((c) => c.status === 'PLANNED').length,
+      completed: campaigns.filter((c) => c.status === 'COMPLETED').length,
+    };
+  }, [campaigns]);
 
   const canManageClientOfCampaign = useCallback(
     (camp) => {
@@ -339,19 +343,14 @@ export default function CampaignsPage({ portal = 'admin' }) {
     }
   };
 
-  const subtitle = isAdmin
-    ? 'Create and oversee all client campaigns, assigned leads, and schedules'
-    : isManagerRole
-      ? 'Manage campaigns for your clients and track campaigns linked to your branches'
-      : isLeadRole
-        ? 'Campaigns you lead or contribute to via projects, deliverables, and tasks'
-        : 'Read-only view of campaigns linked to your assigned tasks';
-
   return (
     <AdminLayout
       portal={portal}
-      title="Campaigns"
-      subtitle={subtitle}
+      title="Campaign Overview"
+      breadcrumb="Campaigns"
+      searchValue={search}
+      onSearchChange={setSearch}
+      searchPlaceholder="Search campaigns..."
       actions={
         canCreateScope && (
           <button
@@ -365,30 +364,12 @@ export default function CampaignsPage({ portal = 'admin' }) {
             }
             onClick={openCreateModal}
           >
-            + New Campaign
+            <StitchIcon name="add" size={18} />
+            <span>Create Campaign</span>
           </button>
         )
       }
     >
-      <div className="kpi-grid">
-        <div className="kpi-card">
-          <span className="kpi-label">Visible Campaigns</span>
-          <strong className="kpi-value">{stats.total}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Active</span>
-          <strong className="kpi-value">{stats.active}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Planned</span>
-          <strong className="kpi-value">{stats.planned}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Completed</span>
-          <strong className="kpi-value text-green">{stats.completed}</strong>
-        </div>
-      </div>
-
       {canCreateScope && !loading && manageableClients.length === 0 && (
         <div className="alert warning" role="status">
           <span>
@@ -417,134 +398,159 @@ export default function CampaignsPage({ portal = 'admin' }) {
         </div>
       )}
 
-      <div className="panel-card">
-        <div className="toolbar emp-toolbar">
-          <input
-            type="search"
-            className="search-input"
-            placeholder="Search campaign name, client, manager, or description..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-
-          <div className="emp-filters">
-            <select
-              aria-label="Filter by client"
-              className="filter-select"
-              value={clientFilter}
-              onChange={(e) => setClientFilter(e.target.value)}
+      {/* Filter Pills + Dropdowns matching Stitch Screen 07 */}
+      <div className="toolbar" style={{ marginBottom: 20 }}>
+        <div className="filter-pills">
+          {[
+            { id: 'ALL', label: `All (${counts.all})` },
+            { id: 'ACTIVE', label: `Active (${counts.active})` },
+            { id: 'PLANNED', label: `Planned (${counts.planned})` },
+            { id: 'COMPLETED', label: `Completed (${counts.completed})` },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={`pill-btn ${statusFilter === tab.id ? 'active' : ''}`}
+              onClick={() => setStatusFilter(tab.id)}
             >
-              <option value="ALL">All Clients</option>
-              {uniqueClientsInList.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Filter by status"
-              className="filter-select"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="ALL">All Statuses</option>
-              {CAMPAIGN_PROJECT_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {formatEnum(s)}
-                </option>
-              ))}
-            </select>
-
-            {!isEmployeePortal && (
-              <select
-                aria-label="Filter by manager"
-                className="filter-select"
-                value={managerFilter}
-                onChange={(e) => setManagerFilter(e.target.value)}
-              >
-                <option value="ALL">All Managers</option>
-                {uniqueManagersInList.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
+              {tab.label}
+            </button>
+          ))}
         </div>
 
-        {loading ? (
-          <div className="empty-state">Loading campaigns...</div>
-        ) : filteredCampaigns.length === 0 ? (
-          <div className="empty-state">No campaigns match your filters.</div>
-        ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Campaign</th>
-                  <th>Client</th>
-                  <th>Campaign Lead</th>
-                  <th>Status</th>
-                  <th>Schedule</th>
-                  <th>Contents</th>
-                  <th className="col-actions">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredCampaigns.map((c) => {
-                  const counts = childCountsByCampaign.get(c.id) || {
-                    projects: 0,
-                    deliverables: 0,
-                  };
-                  return (
-                    <tr key={c.id}>
-                      <td>
-                        <strong>{c.name}</strong>
-                        {c.description && (
-                          <div className="emp-secondary" style={{ maxWidth: 300 }}>
-                            {c.description.slice(0, 72)}
-                            {c.description.length > 72 ? '…' : ''}
-                          </div>
-                        )}
-                      </td>
-                      <td>{c.clientName}</td>
-                      <td>
-                        <div>{c.managerName}</div>
-                        <div className="emp-secondary">by @{c.createdByUsername}</div>
-                      </td>
-                      <td>
-                        <span className={`ws-status ${statusTone(c.status)}`}>
-                          {formatEnum(c.status)}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="emp-secondary">Start: {c.startDate || '—'}</div>
-                        <div className="emp-secondary">End: {c.endDate || '—'}</div>
-                      </td>
-                      <td>
-                        <div className="emp-secondary">
-                          {counts.projects} Projects · {counts.deliverables} Deliverables
-                        </div>
-                      </td>
-                      <td className="col-actions">
-                        <button
-                          type="button"
-                          className="btn-sm"
-                          onClick={() => openDrawer(c)}
-                        >
-                          {isEmployeePortal ? 'View' : 'Open'}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <div className="emp-filters">
+          <select
+            aria-label="Filter by client"
+            className="filter-select"
+            value={clientFilter}
+            onChange={(e) => setClientFilter(e.target.value)}
+          >
+            <option value="ALL">All Clients</option>
+            {uniqueClientsInList.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by status"
+            className="filter-select"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="ALL">All Statuses</option>
+            {CAMPAIGN_PROJECT_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {formatEnum(s)}
+              </option>
+            ))}
+          </select>
+
+          {!isEmployeePortal && (
+            <select
+              aria-label="Filter by manager"
+              className="filter-select"
+              value={managerFilter}
+              onChange={(e) => setManagerFilter(e.target.value)}
+            >
+              <option value="ALL">All Managers</option>
+              {uniqueManagersInList.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
       </div>
+
+      {/* 3-Column Stitch Campaign Cards Grid */}
+      {loading ? (
+        <div className="panel-card">
+          <div className="empty-state">Loading campaigns...</div>
+        </div>
+      ) : filteredCampaigns.length === 0 ? (
+        <div className="panel-card">
+          <div className="empty-state">No campaigns match your filters.</div>
+        </div>
+      ) : (
+        <div className="stitch-campaigns-grid">
+          {filteredCampaigns.map((c) => {
+            const cStats = childStatsByCampaign.get(c.id) || {
+              projects: 0,
+              completedProjects: 0,
+              deliverables: 0,
+            };
+            const progressPct =
+              c.status === 'COMPLETED'
+                ? 100
+                : cStats.projects > 0
+                  ? Math.max(
+                      15,
+                      Math.round((cStats.completedProjects / cStats.projects) * 100)
+                    )
+                  : c.status === 'ACTIVE'
+                    ? 60
+                    : 10;
+
+            return (
+              <button
+                key={c.id}
+                type="button"
+                className="stitch-campaign-card"
+                onClick={() => openDrawer(c)}
+              >
+                <div>
+                  <div className="stitch-campaign-top">
+                    <span className="stitch-campaign-client">{c.clientName}</span>
+                    <span className={`ws-status ${statusTone(c.status)}`}>
+                      {formatEnum(c.status)}
+                    </span>
+                  </div>
+                  <h2 className="stitch-campaign-title">{c.name}</h2>
+                  <p className="stitch-campaign-desc">
+                    {c.description || 'Client campaign initiative and project milestones.'}
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div className="stitch-progress-row">
+                    <div className="stitch-progress-head">
+                      <span className="emp-secondary">Overall Progress</span>
+                      <span
+                        className={`font-mono tabular-nums ${
+                          progressPct >= 90 ? 'text-green' : ''
+                        }`}
+                        style={{ fontSize: 12.5, color: 'var(--text-primary)' }}
+                      >
+                        {progressPct}%
+                      </span>
+                    </div>
+                    <div className="stitch-progress-track">
+                      <div
+                        className={`stitch-progress-fill ${
+                          progressPct >= 90 ? 'is-success' : ''
+                        }`}
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="stitch-campaign-foot">
+                    <span>
+                      {cStats.projects} Projects · {c.managerName}
+                    </span>
+                    <span className="font-mono">
+                      {c.startDate || '—'} – {c.endDate || '—'}
+                    </span>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* CREATE CAMPAIGN MODAL */}
       {createOpen && (
@@ -690,12 +696,7 @@ export default function CampaignsPage({ portal = 'admin' }) {
           <aside className="ws-drawer" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-head">
               <div>
-                <span
-                  className="node-tag"
-                  style={{ background: 'rgba(168, 85, 247, 0.16)', color: '#d8b4fe' }}
-                >
-                  CAMPAIGN
-                </span>
+                <span className="node-tag">CAMPAIGN</span>
                 <div className="drawer-client-sub">{drawer.campaign.clientName}</div>
               </div>
               <button

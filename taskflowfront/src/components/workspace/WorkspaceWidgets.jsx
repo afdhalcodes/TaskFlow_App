@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import StitchIcon from '../StitchIcon';
 
 function safeLoadJson(key, fallback) {
   try {
@@ -15,14 +16,18 @@ function mergeWithCatalog(saved, catalog) {
   const defaults = catalog.map((c) => ({
     id: c.id,
     span: c.defaultSpan || 1,
-    visible: true,
+    visible: c.defaultVisible !== undefined ? c.defaultVisible : true,
   }));
   if (!Array.isArray(saved) || saved.length === 0) return defaults;
   const knownIds = new Set(catalog.map((c) => c.id));
   const cleaned = saved.filter((item) => item && knownIds.has(item.id));
   for (const cat of catalog) {
     if (!cleaned.some((c) => c.id === cat.id)) {
-      cleaned.push({ id: cat.id, span: cat.defaultSpan || 1, visible: true });
+      cleaned.push({
+        id: cat.id,
+        span: cat.defaultSpan || 1,
+        visible: cat.defaultVisible !== undefined ? cat.defaultVisible : true,
+      });
     }
   }
   return cleaned;
@@ -87,7 +92,7 @@ export function useWorkspaceLayout(storageKey, catalog) {
       catalog.map((c) => ({
         id: c.id,
         span: c.defaultSpan || 1,
-        visible: true,
+        visible: c.defaultVisible !== undefined ? c.defaultVisible : true,
       }))
     );
   };
@@ -114,6 +119,43 @@ export function useWorkspaceLayout(storageKey, catalog) {
     resetLayout,
     hiddenCards,
   };
+}
+
+export function StitchKpiStrip({ items, loading }) {
+  return (
+    <section aria-label="Workspace Metrics" className="ws-kpi-strip">
+      {items.map((item) => (
+        <Link key={item.label} to={item.to} className="kpi-card">
+          <div className="kpi-card-top">
+            <span className="kpi-label">{item.label}</span>
+            <StitchIcon
+              name={item.icon || 'analytics'}
+              size={18}
+              style={{ color: item.iconColor || 'var(--primary)' }}
+            />
+          </div>
+          <div className="kpi-value-row">
+            <strong className="kpi-value">{loading ? '—' : item.value}</strong>
+            {item.badge && (
+              <span className={`kpi-badge ${item.badgeTone || ''}`}>
+                {item.badge}
+              </span>
+            )}
+          </div>
+          {item.progress !== undefined ? (
+            <div className="stitch-progress-track">
+              <div
+                className={`stitch-progress-fill ${item.progressTone || ''}`}
+                style={{ width: `${Math.max(4, Math.min(100, item.progress))}%` }}
+              />
+            </div>
+          ) : (
+            <span className="kpi-sub">{item.subtitle}</span>
+          )}
+        </Link>
+      ))}
+    </section>
+  );
 }
 
 export function WorkspaceTopBar({
@@ -153,7 +195,7 @@ export function WorkspaceTopBar({
 
         <div className="ws-topbar-right">
           {lastSyncedAt && (
-            <span className="ws-sync-pill">Live SSE · {lastSyncedAt}</span>
+            <span className="ws-sync-pill">Live · {lastSyncedAt}</span>
           )}
           <button
             type="button"
@@ -168,16 +210,16 @@ export function WorkspaceTopBar({
             className={`btn-sm ${customizeMode ? 'active-customize' : ''}`}
             onClick={onToggleCustomize}
           >
-            {customizeMode ? 'Done Moving' : 'Customize / Move'}
+            {customizeMode ? 'Done Moving' : 'Customize'}
           </button>
 
           <div style={{ position: 'relative' }}>
             <button
               type="button"
-              className="btn-primary btn-xs"
+              className="btn-sm"
               onClick={() => setAddMenuOpen((prev) => !prev)}
             >
-              + Add Card
+              + Widgets
             </button>
 
             {addMenuOpen && (
@@ -236,6 +278,7 @@ export function WorkspaceModularGrid({
   onToggleSpan,
   onHideCard,
   renderBody,
+  renderHeaderAction,
   hiddenCount,
 }) {
   return (
@@ -245,10 +288,18 @@ export function WorkspaceModularGrid({
           .filter((c) => c.visible)
           .map((card) => {
             const meta = catalog.find((m) => m.id === card.id);
+            const spanClass =
+              card.span === 2
+                ? 'span-2'
+                : meta?.colSpan === 7
+                  ? 'span-7'
+                  : meta?.colSpan === 5
+                    ? 'span-5'
+                    : '';
             return (
               <section
                 key={card.id}
-                className={`ws-card ${card.span === 2 ? 'span-2' : ''} ${
+                className={`ws-card ${spanClass} ${
                   customizeMode ? 'customizing' : ''
                 } ${draggedCardId === card.id ? 'dragging' : ''}`}
                 draggable={customizeMode}
@@ -258,11 +309,15 @@ export function WorkspaceModularGrid({
                 onDragEnd={() => setDraggedCardId(null)}
               >
                 <div className="ws-card-head">
-                  <div className="ws-card-title-wrap">
-                    {customizeMode && <span className="drag-grip">⋮⋮</span>}
-                    <h2>{meta?.title}</h2>
+                  <div>
+                    <div className="ws-card-title-wrap">
+                      {customizeMode && <span className="drag-grip">⋮⋮</span>}
+                      <h2>{meta?.title}</h2>
+                    </div>
+                    {meta?.subtitle && <p className="ws-card-sub">{meta.subtitle}</p>}
                   </div>
                   <div className="ws-card-controls">
+                    {!customizeMode && renderHeaderAction?.(card.id)}
                     {customizeMode && (
                       <>
                         <button
@@ -308,7 +363,7 @@ export function WorkspaceModularGrid({
 
       {hiddenCount > 0 && (
         <div className="emp-secondary" style={{ marginTop: 12 }}>
-          Hidden cards ({hiddenCount}): use <strong>+ Add Card</strong> above to restore them.
+          Hidden widgets ({hiddenCount}): use <strong>+ Widgets</strong> above to restore them.
         </div>
       )}
     </>
@@ -347,7 +402,9 @@ export function KpiCarousel({ items, loading, windowSize = 3 }) {
         {visible.map((kpi) => (
           <Link key={kpi.label} to={kpi.to} className="carousel-stat-card">
             <span className="kpi-label">{kpi.label}</span>
-            <strong className="kpi-value">{loading ? '—' : kpi.value}</strong>
+            <strong className="kpi-value" style={{ fontSize: 26, lineHeight: '32px' }}>
+              {loading ? '—' : kpi.value}
+            </strong>
           </Link>
         ))}
       </div>
@@ -391,7 +448,7 @@ export function TodoWidget({ storageKey, tasksLink }) {
           value={input}
           onChange={(e) => setInput(e.target.value)}
         />
-        <button type="submit" className="btn-primary btn-xs">
+        <button type="submit" className="btn-primary">
           Add
         </button>
       </form>
@@ -430,7 +487,7 @@ export function TodoWidget({ storageKey, tasksLink }) {
       )}
 
       <div className="todo-foot">
-        <span className="emp-secondary">
+        <span className="emp-secondary font-mono">
           {todos.filter((t) => !t.done).length} remaining
         </span>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -444,7 +501,7 @@ export function TodoWidget({ storageKey, tasksLink }) {
             </button>
           )}
           {tasksLink && (
-            <Link to={tasksLink} className="btn-sm" style={{ textDecoration: 'none' }}>
+            <Link to={tasksLink} className="stitch-inline-link">
               Open Tasks →
             </Link>
           )}

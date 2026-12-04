@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AdminLayout from '../../components/AdminLayout';
 import NodeResourcesPanel from '../../components/NodeResourcesPanel';
+import StitchIcon from '../../components/StitchIcon';
 import { useAuth } from '../../context/AuthContext';
 import { campaignService } from '../../services/campaignService';
 import { clientService } from '../../services/clientService';
@@ -112,7 +113,6 @@ export default function ProjectsPage({ portal = 'admin' }) {
   const clientById = useMemo(() => new Map(clients.map((c) => [c.id, c])), [clients]);
   const campaignById = useMemo(() => new Map(campaigns.map((c) => [c.id, c])), [campaigns]);
 
-  // Parent options allowed for creating projects (Client or Campaign managed by user)
   const parentOptions = useMemo(() => {
     if (!canCreateScope) return [];
     const pid = myProfile?.employeeId;
@@ -145,6 +145,26 @@ export default function ProjectsPage({ portal = 'admin' }) {
     },
     [campaignById]
   );
+
+  const projectProgressMap = useMemo(() => {
+    const map = new Map();
+    for (const p of projects) {
+      const linkedDelivs = deliverables.filter(
+        (d) => d.parentType === 'PROJECT' && d.parentNodeId === p.id
+      );
+      const completedDelivs = linkedDelivs.filter((d) => d.status === 'COMPLETED').length;
+      const pct =
+        p.status === 'COMPLETED'
+          ? 100
+          : linkedDelivs.length > 0
+            ? Math.round((completedDelivs / linkedDelivs.length) * 100)
+            : p.status === 'ACTIVE'
+              ? 55
+              : 10;
+      map.set(p.id, { delivCount: linkedDelivs.length, pct });
+    }
+    return map;
+  }, [projects, deliverables]);
 
   const uniqueClientsInList = useMemo(() => {
     const map = new Map();
@@ -180,13 +200,14 @@ export default function ProjectsPage({ portal = 'admin' }) {
     });
   }, [projects, search, clientFilter, statusFilter, parentTypeFilter, managerFilter, getParentName]);
 
-  const stats = useMemo(() => {
-    const total = filteredProjects.length;
-    const active = filteredProjects.filter((p) => p.status === 'ACTIVE').length;
-    const planned = filteredProjects.filter((p) => p.status === 'PLANNED').length;
-    const completed = filteredProjects.filter((p) => p.status === 'COMPLETED').length;
-    return { total, active, planned, completed };
-  }, [filteredProjects]);
+  const counts = useMemo(() => {
+    return {
+      total: projects.length,
+      active: projects.filter((p) => p.status === 'ACTIVE').length,
+      planned: projects.filter((p) => p.status === 'PLANNED').length,
+      completed: projects.filter((p) => p.status === 'COMPLETED').length,
+    };
+  }, [projects]);
 
   const canManageProjectParentBranch = useCallback(
     (proj) => {
@@ -374,19 +395,14 @@ export default function ProjectsPage({ portal = 'admin' }) {
     }
   };
 
-  const subtitle = isAdmin
-    ? 'Manage all client and campaign projects across the organization'
-    : isManagerRole
-      ? 'Projects in your client & campaign branches and projects assigned to you'
-      : isLeadRole
-        ? 'Projects you lead, projects under campaigns you lead, and branches containing your deliverables or tasks'
-        : 'Read-only view of projects linked to your assigned tasks';
-
   return (
     <AdminLayout
       portal={portal}
       title="Projects"
-      subtitle={subtitle}
+      breadcrumb="Projects"
+      searchValue={search}
+      onSearchChange={setSearch}
+      searchPlaceholder="Search projects..."
       actions={
         canCreateScope && (
           <button
@@ -400,30 +416,12 @@ export default function ProjectsPage({ portal = 'admin' }) {
             }
             onClick={openCreateModal}
           >
-            + New Project
+            <StitchIcon name="add" size={18} />
+            <span>New Project</span>
           </button>
         )
       }
     >
-      <div className="kpi-grid">
-        <div className="kpi-card">
-          <span className="kpi-label">Visible Projects</span>
-          <strong className="kpi-value">{stats.total}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Active</span>
-          <strong className="kpi-value">{stats.active}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Planned</span>
-          <strong className="kpi-value">{stats.planned}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Completed</span>
-          <strong className="kpi-value text-green">{stats.completed}</strong>
-        </div>
-      </div>
-
       {canCreateScope && !loading && parentOptions.length === 0 && (
         <div className="alert warning" role="status">
           <span>
@@ -454,116 +452,135 @@ export default function ProjectsPage({ portal = 'admin' }) {
         </div>
       )}
 
-      <div className="panel-card">
-        <div className="toolbar emp-toolbar">
-          <input
-            type="search"
-            className="search-input"
-            placeholder="Search project name, client, campaign, or lead..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-
-          <div className="emp-filters">
-            <select
-              aria-label="Filter by client"
-              className="filter-select"
-              value={clientFilter}
-              onChange={(e) => setClientFilter(e.target.value)}
+      {/* Filter Bar matching Stitch Screen 08 */}
+      <div className="toolbar" style={{ marginBottom: 20 }}>
+        <div className="filter-pills">
+          {[
+            { id: 'ALL', label: `All Projects (${counts.total})` },
+            { id: 'ACTIVE', label: `Active (${counts.active})` },
+            { id: 'PLANNED', label: `Planned (${counts.planned})` },
+            { id: 'COMPLETED', label: `Completed (${counts.completed})` },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={`pill-btn ${statusFilter === tab.id ? 'active' : ''}`}
+              onClick={() => setStatusFilter(tab.id)}
             >
-              <option value="ALL">All Clients</option>
-              {uniqueClientsInList.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Filter by parent type"
-              className="filter-select"
-              value={parentTypeFilter}
-              onChange={(e) => setParentTypeFilter(e.target.value)}
-            >
-              <option value="ALL">All Parents</option>
-              <option value="CLIENT">Direct under Client</option>
-              <option value="CAMPAIGN">Under Campaign</option>
-            </select>
-
-            <select
-              aria-label="Filter by status"
-              className="filter-select"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="ALL">All Statuses</option>
-              {CAMPAIGN_PROJECT_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {formatEnum(s)}
-                </option>
-              ))}
-            </select>
-
-            {!isEmployeePortal && (
-              <select
-                aria-label="Filter by manager"
-                className="filter-select"
-                value={managerFilter}
-                onChange={(e) => setManagerFilter(e.target.value)}
-              >
-                <option value="ALL">All Leads</option>
-                {uniqueManagersInList.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
+              {tab.label}
+            </button>
+          ))}
         </div>
 
+        <div className="emp-filters">
+          <select
+            aria-label="Filter by client"
+            className="filter-select"
+            value={clientFilter}
+            onChange={(e) => setClientFilter(e.target.value)}
+          >
+            <option value="ALL">All Clients</option>
+            {uniqueClientsInList.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by parent type"
+            className="filter-select"
+            value={parentTypeFilter}
+            onChange={(e) => setParentTypeFilter(e.target.value)}
+          >
+            <option value="ALL">All Parents</option>
+            <option value="CLIENT">Direct under Client</option>
+            <option value="CAMPAIGN">Under Campaign</option>
+          </select>
+
+          {!isEmployeePortal && (
+            <select
+              aria-label="Filter by manager"
+              className="filter-select"
+              value={managerFilter}
+              onChange={(e) => setManagerFilter(e.target.value)}
+            >
+              <option value="ALL">All Leads</option>
+              {uniqueManagersInList.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      </div>
+
+      {/* Stitch Projects Table */}
+      <div className="table-wrap">
         {loading ? (
           <div className="empty-state">Loading projects...</div>
         ) : filteredProjects.length === 0 ? (
           <div className="empty-state">No projects match your filters.</div>
         ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Project</th>
-                  <th>Parent</th>
-                  <th>Project Lead</th>
-                  <th>Status</th>
-                  <th>Schedule</th>
-                  <th className="col-actions">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredProjects.map((p) => (
-                  <tr key={p.id}>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Project</th>
+                <th>Client / Parent</th>
+                <th>Manager</th>
+                <th>Deliverables</th>
+                <th>Progress</th>
+                <th>Due Date</th>
+                <th>Status</th>
+                <th className="col-actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredProjects.map((p) => {
+                const pStat = projectProgressMap.get(p.id) || { delivCount: 0, pct: 0 };
+                return (
+                  <tr
+                    key={p.id}
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => openDrawer(p)}
+                  >
                     <td>
-                      <strong>{p.name}</strong>
-                      <div className="emp-secondary">{p.clientName}</div>
+                      <div className="dept-name">{p.name}</div>
+                      <div className="dept-desc">
+                        {p.description || p.clientName}
+                      </div>
                     </td>
-                    <td>
-                      <span className="parent-chip">{p.parentType}</span>{' '}
-                      <span className="emp-secondary">{getParentName(p)}</span>
+                    <td className="text-muted">
+                      {p.clientName}
+                      {p.parentType === 'CAMPAIGN' ? ` → ${getParentName(p)}` : ''}
                     </td>
+                    <td>{p.managerName}</td>
+                    <td className="font-mono tabular-nums">{pStat.delivCount}</td>
                     <td>
-                      <div>{p.managerName}</div>
-                      <div className="emp-secondary">by @{p.createdByUsername}</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <div className="stitch-progress-track" style={{ width: 88 }}>
+                          <div
+                            className={`stitch-progress-fill ${
+                              pStat.pct >= 90 ? 'is-success' : ''
+                            }`}
+                            style={{ width: `${pStat.pct}%` }}
+                          />
+                        </div>
+                        <span className="font-mono tabular-nums" style={{ fontSize: 12 }}>
+                          {pStat.pct}%
+                        </span>
+                      </div>
+                    </td>
+                    <td className="font-mono tabular-nums text-muted">
+                      {p.endDate || '—'}
                     </td>
                     <td>
                       <span className={`ws-status ${statusTone(p.status)}`}>
                         {formatEnum(p.status)}
                       </span>
                     </td>
-                    <td>
-                      <div className="emp-secondary">Start: {p.startDate || '—'}</div>
-                      <div className="emp-secondary">End: {p.endDate || '—'}</div>
-                    </td>
-                    <td className="col-actions">
+                    <td className="col-actions" onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
                         className="btn-sm"
@@ -573,10 +590,10 @@ export default function ProjectsPage({ portal = 'admin' }) {
                       </button>
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                );
+              })}
+            </tbody>
+          </table>
         )}
       </div>
 

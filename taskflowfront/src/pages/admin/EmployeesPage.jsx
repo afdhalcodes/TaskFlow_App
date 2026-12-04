@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
+import StitchIcon from '../../components/StitchIcon';
 import { useAuth } from '../../context/AuthContext';
 import { departmentService } from '../../services/departmentService';
 import { employeeService } from '../../services/employeeService';
@@ -116,7 +118,6 @@ export default function EmployeesPage() {
     [departments]
   );
 
-  // In edit mode, also show any inactive department the employee already belongs to
   const selectableDepartments = useMemo(() => {
     if (formModal.mode !== 'edit' || !formModal.employee) {
       return activeDepartments;
@@ -131,18 +132,6 @@ export default function EmployeesPage() {
     }
     return allEnabledEmployees.filter((e) => e.employeeId !== formModal.employee.employeeId);
   }, [allEnabledEmployees, formModal]);
-
-  const stats = useMemo(() => {
-    const total = employees.length;
-    const enabledCount = employees.filter((e) => e.enabled).length;
-    const pendingPwd = employees.filter((e) => e.mustChangePassword).length;
-    return {
-      total,
-      enabled: enabledCount,
-      disabled: total - enabledCount,
-      pendingPwd,
-    };
-  }, [employees]);
 
   const openCreateModal = () => {
     setForm({
@@ -304,33 +293,23 @@ export default function EmployeesPage() {
   return (
     <AdminLayout
       portal="admin"
-      title="Employees"
-      subtitle="Provision accounts, edit profiles & single role assignment, manage reporting lines, and control account status"
+      title="Departments & Employees"
+      breadcrumb="Organization Setup"
+      searchValue={search}
+      onSearchChange={setSearch}
+      searchPlaceholder="Filter by name, code, or role..."
       actions={
-        <button type="button" className="btn-primary" onClick={openCreateModal}>
-          + New Employee
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Link to="/admin/departments" className="btn-secondary" style={{ textDecoration: 'none' }}>
+            Manage Departments
+          </Link>
+          <button type="button" className="btn-primary" onClick={openCreateModal}>
+            <StitchIcon name="person_add" size={18} />
+            <span>Create Employee</span>
+          </button>
+        </div>
       }
     >
-      <div className="kpi-grid">
-        <div className="kpi-card">
-          <span className="kpi-label">Showing Employees</span>
-          <strong className="kpi-value">{stats.total}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Enabled Accounts</span>
-          <strong className="kpi-value text-green">{stats.enabled}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Temp Password Pending</span>
-          <strong className="kpi-value">{stats.pendingPwd}</strong>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Disabled Accounts</span>
-          <strong className="kpi-value text-muted">{stats.disabled}</strong>
-        </div>
-      </div>
-
       {banner && (
         <div className={`alert ${banner.type === 'warning' ? 'warning' : 'success'}`} role="status">
           <span>{banner.text}</span>
@@ -349,15 +328,59 @@ export default function EmployeesPage() {
         </div>
       )}
 
-      <div className="panel-card">
-        <div className="toolbar emp-toolbar">
-          <input
-            type="search"
-            className="search-input"
-            placeholder="Search name, code, username, email, or designation..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+      {/* Top Department Summary Cards Strip (Stitch Screen 16) */}
+      {departments.length > 0 && (
+        <div style={{ marginBottom: 22 }}>
+          <div className="toolbar" style={{ marginBottom: 12 }}>
+            <h2 className="panel-title">Departments ({departments.length})</h2>
+            <Link to="/admin/departments" className="btn-sm" style={{ textDecoration: 'none' }}>
+              + New Department
+            </Link>
+          </div>
+          <div className="dept-cards-grid" style={{ marginBottom: 0 }}>
+            {departments.slice(0, 3).map((dept) => {
+              const count = allEnabledEmployees.filter((e) =>
+                (e.departmentIds || []).includes(dept.id)
+              ).length;
+              return (
+                <button
+                  key={dept.id}
+                  type="button"
+                  className="dept-summary-card"
+                  style={{ textAlign: 'left', cursor: 'pointer' }}
+                  onClick={() =>
+                    setDeptFilter((prev) =>
+                      String(prev) === String(dept.id) ? 'ALL' : String(dept.id)
+                    )
+                  }
+                >
+                  <div className="dept-summary-head">
+                    <div>
+                      <div className="dept-summary-title">{dept.departmentName}</div>
+                      <div className="dept-summary-meta">
+                        Head: {dept.departmentHeadName || 'Unassigned'} · {count} active
+                      </div>
+                    </div>
+                    <span className={`status-badge ${dept.active ? 'active' : 'inactive'}`}>
+                      {dept.active ? 'Active' : 'Inactive'}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Employee Directory Card (Stitch Screen 16) */}
+      <div className="panel-card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div
+          className="toolbar emp-toolbar"
+          style={{ padding: '16px 20px', marginBottom: 0, borderBottom: '1px solid var(--border-default)' }}
+        >
+          <h2 className="panel-title" style={{ margin: 0 }}>
+            Employee Directory ({employees.length})
+          </h2>
 
           <div className="emp-filters">
             <select
@@ -412,15 +435,15 @@ export default function EmployeesPage() {
         ) : employees.length === 0 ? (
           <div className="empty-state">No employees match your filter.</div>
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap" style={{ border: 'none' }}>
             <table className="data-table">
               <thead>
                 <tr>
                   <th>Employee</th>
-                  <th>Designation</th>
+                  <th>Code</th>
+                  <th>Department</th>
+                  <th>Manager</th>
                   <th>Role</th>
-                  <th>Departments</th>
-                  <th>Reports To</th>
                   <th>Status</th>
                   <th className="col-actions">Actions</th>
                 </tr>
@@ -431,17 +454,23 @@ export default function EmployeesPage() {
                   return (
                     <tr key={emp.employeeId}>
                       <td>
-                        <div className="emp-primary">
-                          <strong>{emp.fullName}</strong>
-                          <code className="emp-code">{emp.employeeCode}</code>
-                        </div>
-                        <div className="emp-secondary">
-                          @{emp.username} · {emp.email}
-                        </div>
+                        <div className="dept-name">{emp.fullName}</div>
+                        <div className="dept-desc">{emp.email}</div>
                       </td>
                       <td>
-                        <div>{emp.designation}</div>
-                        <div className="emp-secondary">Joined {emp.joiningDate}</div>
+                        <code className="emp-code">{emp.employeeCode}</code>
+                      </td>
+                      <td>
+                        <div className="chip-row">
+                          {(emp.departmentIds || []).map((dId) => (
+                            <span key={dId} className="dept-chip">
+                              {deptNameById.get(dId) || `Dept #${dId}`}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="text-muted">
+                        {emp.reportsToName || '—'}
                       </td>
                       <td>
                         <div className="chip-row">
@@ -453,25 +482,9 @@ export default function EmployeesPage() {
                         </div>
                       </td>
                       <td>
-                        <div className="chip-row">
-                          {(emp.departmentIds || []).map((dId) => (
-                            <span key={dId} className="dept-chip">
-                              {deptNameById.get(dId) || `Dept #${dId}`}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                      <td>
-                        {emp.reportsToName ? (
-                          <span>{emp.reportsToName}</span>
-                        ) : (
-                          <span className="muted-italic">—</span>
-                        )}
-                      </td>
-                      <td>
                         <div className="status-stack">
                           <span className={`status-badge ${emp.enabled ? 'active' : 'inactive'}`}>
-                            {emp.enabled ? 'Enabled' : 'Disabled'}
+                            {emp.enabled ? 'Active' : 'Disabled'}
                           </span>
                           {emp.mustChangePassword && (
                             <span className="temp-pwd-badge">Temp Password</span>

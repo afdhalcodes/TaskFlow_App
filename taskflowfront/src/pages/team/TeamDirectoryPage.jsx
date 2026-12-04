@@ -2,10 +2,19 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import AdminLayout from '../../components/AdminLayout';
 import { departmentService } from '../../services/departmentService';
 import { employeeService } from '../../services/employeeService';
+import { taskService } from '../../services/taskService';
 import '../admin/EmployeesPage.css';
+import '../clients/ClientsPage.css';
 
 function formatRole(role) {
   return role.replace('ROLE_', '').replace('_', ' ');
+}
+
+function getInitials(name = '') {
+  const parts = String(name).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'TM';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
 export default function TeamDirectoryPage({ portal = 'manager' }) {
@@ -13,6 +22,7 @@ export default function TeamDirectoryPage({ portal = 'manager' }) {
 
   const [employees, setEmployees] = useState([]);
   const [departments, setDepartments] = useState([]);
+  const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -26,10 +36,13 @@ export default function TeamDirectoryPage({ portal = 'manager' }) {
   const [detailModal, setDetailModal] = useState({ open: false, employee: null });
 
   useEffect(() => {
-    departmentService
-      .getAll()
-      .then(setDepartments)
-      .catch(() => {});
+    Promise.all([
+      departmentService.getAll().catch(() => []),
+      taskService.getAll().catch(() => []),
+    ]).then(([depts, taskList]) => {
+      setDepartments(depts);
+      setTasks(taskList);
+    });
   }, []);
 
   const loadDirectory = useCallback(async () => {
@@ -65,6 +78,16 @@ export default function TeamDirectoryPage({ portal = 'manager' }) {
     return map;
   }, [departments]);
 
+  const activeTaskCountByEmployee = useMemo(() => {
+    const map = new Map();
+    for (const t of tasks) {
+      if (t.status !== 'COMPLETED' && t.status !== 'CANCELLED') {
+        map.set(t.assignedToProfileId, (map.get(t.assignedToProfileId) || 0) + 1);
+      }
+    }
+    return map;
+  }, [tasks]);
+
   const reportingHeads = useMemo(() => {
     const map = new Map();
     for (const emp of employees) {
@@ -79,33 +102,11 @@ export default function TeamDirectoryPage({ portal = 'manager' }) {
     <AdminLayout
       portal={portal}
       title="Team Directory"
-      subtitle={
-        isManager
-          ? 'View and filter Team Leads and Employees across active departments'
-          : 'View and filter Employees across active departments'
-      }
+      breadcrumb="Team Directory"
+      searchValue={search}
+      onSearchChange={setSearch}
+      searchPlaceholder="Search team members..."
     >
-      <div className="kpi-grid">
-        <div className="kpi-card">
-          <span className="kpi-label">Visible Members</span>
-          <strong className="kpi-value">{employees.length}</strong>
-        </div>
-        {isManager && (
-          <div className="kpi-card">
-            <span className="kpi-label">Team Leads</span>
-            <strong className="kpi-value">
-              {employees.filter((e) => (e.roles || []).includes('ROLE_TEAM_LEAD')).length}
-            </strong>
-          </div>
-        )}
-        <div className="kpi-card">
-          <span className="kpi-label">Employees</span>
-          <strong className="kpi-value">
-            {employees.filter((e) => (e.roles || []).includes('ROLE_EMPLOYEE')).length}
-          </strong>
-        </div>
-      </div>
-
       {error && (
         <div className="alert error" role="alert">
           <span>{error}</span>
@@ -115,148 +116,140 @@ export default function TeamDirectoryPage({ portal = 'manager' }) {
         </div>
       )}
 
-      <div className="panel-card">
-        <div className="toolbar emp-toolbar">
-          <input
-            type="search"
-            className="search-input"
-            placeholder="Search name, code, email, or designation..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-
-          <div className="emp-filters">
-            {isManager && (
-              <select
-                aria-label="Filter by role"
-                className="filter-select"
-                value={roleFilter}
-                onChange={(e) => setRoleFilter(e.target.value)}
-              >
-                <option value="ALL">All Visible Roles</option>
-                <option value="ROLE_TEAM_LEAD">Team Lead</option>
-                <option value="ROLE_EMPLOYEE">Employee</option>
-              </select>
-            )}
-
-            <select
-              aria-label="Filter by department"
-              className="filter-select"
-              value={deptFilter}
-              onChange={(e) => setDeptFilter(e.target.value)}
+      {/* Filter Toolbar */}
+      <div className="toolbar" style={{ marginBottom: 20 }}>
+        <div className="filter-pills" role="group" aria-label="Status filter">
+          {[
+            { key: 'ALL', label: `All (${employees.length})` },
+            { key: 'true', label: 'Active' },
+            { key: 'false', label: 'Disabled' },
+          ].map((st) => (
+            <button
+              key={st.key}
+              type="button"
+              className={`pill-btn ${statusFilter === st.key ? 'active' : ''}`}
+              onClick={() => setStatusFilter(st.key)}
             >
-              <option value="ALL">All Departments</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.departmentName}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Filter by reporting manager"
-              className="filter-select"
-              value={reportsToFilter}
-              onChange={(e) => setReportsToFilter(e.target.value)}
-            >
-              <option value="ALL">All Reporting Lines</option>
-              {reportingHeads.map((h) => (
-                <option key={h.id} value={h.id}>
-                  Reports to {h.name}
-                </option>
-              ))}
-            </select>
-
-            <div className="filter-pills" role="group" aria-label="Status filter">
-              {[
-                { key: 'ALL', label: 'All' },
-                { key: 'true', label: 'Enabled' },
-                { key: 'false', label: 'Disabled' },
-              ].map((st) => (
-                <button
-                  key={st.key}
-                  type="button"
-                  className={`pill-btn ${statusFilter === st.key ? 'active' : ''}`}
-                  onClick={() => setStatusFilter(st.key)}
-                >
-                  {st.label}
-                </button>
-              ))}
-            </div>
-          </div>
+              {st.label}
+            </button>
+          ))}
         </div>
 
-        {loading ? (
-          <div className="empty-state">Loading directory...</div>
-        ) : employees.length === 0 ? (
-          <div className="empty-state">No team members match your filter.</div>
-        ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Member</th>
-                  <th>Designation</th>
-                  <th>Roles</th>
-                  <th>Departments</th>
-                  <th>Reports To</th>
-                  <th>Status</th>
-                  <th className="col-actions">Details</th>
-                </tr>
-              </thead>
-              <tbody>
-                {employees.map((emp) => (
-                  <tr key={emp.employeeId}>
-                    <td>
-                      <div className="emp-primary">
-                        <strong>{emp.fullName}</strong>
-                        <code className="emp-code">{emp.employeeCode}</code>
-                      </div>
-                      <div className="emp-secondary">{emp.email}</div>
-                    </td>
-                    <td>{emp.designation}</td>
-                    <td>
-                      <div className="chip-row">
-                        {(emp.roles || []).map((role) => (
-                          <span key={role} className={`role-chip ${role.toLowerCase()}`}>
-                            {formatRole(role)}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="chip-row">
-                        {(emp.departmentIds || []).map((dId) => (
-                          <span key={dId} className="dept-chip">
-                            {deptNameById.get(dId) || `Dept #${dId}`}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td>
-                      {emp.reportsToName || <span className="muted-italic">—</span>}
-                    </td>
-                    <td>
-                      <span className={`status-badge ${emp.enabled ? 'active' : 'inactive'}`}>
-                        {emp.enabled ? 'Enabled' : 'Disabled'}
-                      </span>
-                    </td>
-                    <td className="col-actions">
-                      <button
-                        type="button"
-                        className="btn-sm"
-                        onClick={() => setDetailModal({ open: true, employee: emp })}
-                      >
-                        View
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <div className="emp-filters">
+          {isManager && (
+            <select
+              aria-label="Filter by role"
+              className="filter-select"
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+            >
+              <option value="ALL">All Visible Roles</option>
+              <option value="ROLE_TEAM_LEAD">Team Lead</option>
+              <option value="ROLE_EMPLOYEE">Employee</option>
+            </select>
+          )}
+
+          <select
+            aria-label="Filter by department"
+            className="filter-select"
+            value={deptFilter}
+            onChange={(e) => setDeptFilter(e.target.value)}
+          >
+            <option value="ALL">All Departments</option>
+            {departments.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.departmentName}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by reporting manager"
+            className="filter-select"
+            value={reportsToFilter}
+            onChange={(e) => setReportsToFilter(e.target.value)}
+          >
+            <option value="ALL">All Reporting Lines</option>
+            {reportingHeads.map((h) => (
+              <option key={h.id} value={h.id}>
+                Reports to {h.name}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
+
+      {/* Stitch 3-Column Team Member Cards Grid (Screen 15) */}
+      {loading ? (
+        <div className="panel-card">
+          <div className="empty-state">Loading directory...</div>
+        </div>
+      ) : employees.length === 0 ? (
+        <div className="panel-card">
+          <div className="empty-state">No team members match your filter.</div>
+        </div>
+      ) : (
+        <div className="stitch-campaigns-grid">
+          {employees.map((emp) => {
+            const activeCount = activeTaskCountByEmployee.get(emp.employeeId) || 0;
+            const capacityPct = Math.min(100, Math.round((activeCount / 10) * 100));
+            return (
+              <button
+                key={emp.employeeId}
+                type="button"
+                className="stitch-campaign-card"
+                onClick={() => setDetailModal({ open: true, employee: emp })}
+              >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                      <div
+                        className="sidebar-avatar"
+                        style={{ width: 40, height: 40, fontSize: 13 }}
+                      >
+                        {getInitials(emp.fullName)}
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="dept-name">{emp.fullName}</div>
+                        <div className="dept-desc font-mono" style={{ fontSize: 12 }}>
+                          {emp.designation} · {emp.employeeCode}
+                        </div>
+                      </div>
+                    </div>
+                    <span className={`status-badge ${emp.enabled ? 'active' : 'inactive'}`}>
+                      {emp.enabled ? 'Active' : 'Disabled'}
+                    </span>
+                  </div>
+
+                  <div className="chip-row">
+                    {(emp.roles || []).map((role) => (
+                      <span key={role} className={`role-chip ${role.toLowerCase()}`}>
+                        {formatRole(role)}
+                      </span>
+                    ))}
+                    {(emp.departmentIds || []).map((dId) => (
+                      <span key={dId} className="dept-chip">
+                        {deptNameById.get(dId) || `Dept #${dId}`}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="stitch-campaign-foot">
+                  <span>Active Load: {activeCount} tasks</span>
+                  <span
+                    className={`font-mono tabular-nums ${
+                      capacityPct >= 80 ? 'text-primary-accent' : 'text-green'
+                    }`}
+                  >
+                    {capacityPct}% capacity
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {detailModal.open && detailModal.employee && (
         <div
